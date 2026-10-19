@@ -39,7 +39,10 @@ def cnv_file_label_under_root(cnv_root: Path, path: Path) -> str:
         return f"{parts[0]}/{parts[-1]}"
     if len(parts) > 1:
         return rel.as_posix()
-    return parts[-1]
+    # `parts` puede estar vacio: ocurre cuando `path` es exactamente `cnv_root`,
+    # porque entonces `relative_to` devuelve ".". Sin esta salida, `parts[-1]`
+    # lanzaba IndexError.
+    return parts[-1] if parts else path.name
 
 
 def csv_dir(project_root: Path) -> Path:

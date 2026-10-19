@@ -42,3 +42,18 @@ def test_format_ingest_console_includes_inventory_block() -> None:
     assert "Inventario data/cnv" in text
     assert "Gijón" in text
     assert "Esta ejecución" in text
+
+
+def test_label_when_path_is_the_root_itself() -> None:
+    """
+    Regresión encontrada por pyright: `parts[-1]` sobre una tupla vacía.
+
+    Si la ruta coincide exactamente con `cnv_root`, `relative_to` devuelve "." y `parts` queda
+    vacía, de modo que el índice -1 lanzaba IndexError en lugar de devolver una etiqueta.
+    """
+    from pathlib import Path
+
+    from ieo.paths import cnv_file_label_under_root
+
+    root = Path("H:/proyecto/data/cnv")
+    assert cnv_file_label_under_root(root, root) == root.name

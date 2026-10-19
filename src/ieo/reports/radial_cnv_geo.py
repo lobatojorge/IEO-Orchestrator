@@ -143,7 +143,7 @@ def build_radial_geo_index(project_root: Path) -> RadialGeoIndex:
                     estacion=int(st_num),
                     lat=_median_coord(st_lats[rid][st_num]),
                     lon=_median_coord(st_lons[rid][st_num]),
-                    nombre=f"{station_display_name(rid, st_key)} · {label}",
+                    nombre=f"{station_display_name(rid, int(st_num))} · {label}",
                     n_cnv=st_counts[rid][st_num],
                 )
             )
