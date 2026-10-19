@@ -3,7 +3,7 @@
 **Fecha:** 2026-10-19 · **Criterios:** `vibecoding.txt` (raíz del proyecto) ·
 **Alcance:** todo el repositorio, 15.156 líneas de Python en `src/`, `run/` y `scripts/`.
 
-> **Estado del plan:** el bloque **P0 está completado** (2026-10-19). El diagnóstico de los
+> **Estado del plan:** los bloques **P0 y P1 están completados** (2026-10-19). El diagnóstico de los
 > apartados 1 y 2 se conserva tal como se levantó, porque es el punto de partida contra el que se
 > mide el progreso; las correcciones aplicadas se detallan al final, en
 > «Ejecución del plan».
@@ -595,16 +595,105 @@ descartar intermitencia.
   tenía ninguna aserción.
 - **No se cambió ningún umbral ni ninguna línea de código de producción.**
 
-### Efecto sobre el cumplimiento
+#### Efecto de P0 (foto intermedia, superada por la tabla acumulada del final)
 
-| # | Criterio | Antes | Ahora |
+| # | Criterio | Antes de P0 | Tras P0 |
 |---|---|---|---|
-| 1.1 | Oráculo externo de verificación | `PARCIAL` | `PARCIAL` → el semáforo ya es fiable (verde), pero sigue sin linter ni tipos |
-| 1.7 | Control de versiones | `AUSENTE` | `PARCIAL` → hay historial local; falta remoto |
-| 1.9 | Auditoría de dependencias | `BAJO` | `PARCIAL` → declaradas, fijadas y verificadas; falta `pip-audit` |
+| 1.1 | Oráculo externo de verificación | `PARCIAL` | `PARCIAL` → el semáforo ya era fiable (verde), pero aún sin linter ni tipos |
+| 1.7 | Control de versiones | `AUSENTE` | `PARCIAL` → historial local; falta remoto |
+| 1.9 | Auditoría de dependencias | `BAJO` | `PARCIAL` → declaradas, fijadas y verificadas; aún sin `pip-audit` |
 
-Los riesgos 1, 2, 3 y 4 del apartado 2 quedan mitigados. **El riesgo 1 no está cerrado del todo**
+Los riesgos 2, 3 y 4 del apartado 2 quedan mitigados aquí. **El riesgo 1 no se cierra**
 mientras el historial viva solo en una unidad extraíble: subirlo a un remoto es lo que lo cierra.
 
-Lo demás del plan (P1 en adelante: `CLAUDE.md`, linter, tipos, hooks, CI y revisión adversaria)
-sigue pendiente y en el orden propuesto.
+### P1 — completado el 2026-10-19
+
+**P1.1 · Reglas persistentes.** `CLAUDE.md` en la raíz (70 líneas, por debajo del límite de 100
+que pide el criterio) con los comandos, los seis invariantes del QC, las convenciones de idioma y
+el estado de las herramientas. Incluye las dos trampas del entorno que ya habían costado tiempo:
+la granularidad de `mtime` de 2 s de la unidad `H:` y el `ProcessPoolExecutor` del paso 02 que
+obliga a poner guard `__main__`.
+
+Y `src/ieo/validation/CLAUDE.md` como revelación progresiva: se carga solo al trabajar en esa
+carpeta, y fija el procedimiento para añadir una comprobación al contrato.
+
+**P1.2 · Linter y tipos.** `pyproject.toml` nuevo con `[tool.ruff]` y `[tool.pyright]`;
+`pyrightconfig.json` eliminado, porque apuntaba a un `venv` inexistente y por eso el verificador
+de tipos nunca se había ejecutado.
+
+**Tres defectos reales encontrados por las herramientas en su primera pasada**, los tres con test
+de regresión:
+
+| Herramienta | Defecto | Efecto |
+|---|---|---|
+| ruff `F821` | `cli.py` usaba una variable `lab` que no existía | `NameError` siempre que se filtraba por una radial sin ficheros. Reproducido antes del arreglo |
+| pyright | `reports/radial_cnv_geo.py` nombraba los marcadores con `st_key`, variable de un bucle anterior | **Todas** las estaciones del mapa recibían el nombre de otra. Si aquel bucle no se ejecutaba, `UnboundLocalError` |
+| pyright | `paths.py` indexaba `parts[-1]` sobre una tupla vacía | `IndexError` cuando la ruta coincide con `cnv_root` |
+
+Además: `zip()` con `strict=True` en el camino crítico del QC, donde un truncado silencioso
+asignaría flags a la fila equivocada; el default de un dataclass construido con una llamada; y
+una condicional con las dos ramas idénticas en `plot_gaps.py`.
+
+De 236 hallazgos de ruff a **cero**. Las cuatro reglas desactivadas (`E501`, `RUF001-003`,
+`E402`, `UP042`) tienen su motivo escrito en `pyproject.toml`, no están silenciadas a la ligera.
+
+**Se eliminan dos módulos muertos** que nadie importaba y que concentraban 33 errores de tipo:
+`io/radial_csv_reader.py` y `reports/temporal_series_export.py`. Recuperables del historial.
+
+pyright queda con **baseline de 111 errores** (20 en `src/ieo`), todos fricción con la inferencia
+de pandas y polars. **No entra en el gate**: con un baseline heredado de ese tamaño, un gate rojo
+se desactiva el primer día. El número y el plan para bajarlo están en `pyproject.toml`.
+
+**P1.3 · Barreras deterministas.** Tres niveles, de más inmediato a más difícil de saltar:
+
+1. **Hook `PostToolUse`** (`.claude/settings.json` → `.claude/hooks/ruff_on_edit.py`): tras cada
+   edición de un `.py`, ruff corrige lo que puede y reinyecta el resto en el contexto del agente.
+   Informa, no bloquea. Probado con tres pipe-tests. **No se pudo demostrar el disparo en vivo**:
+   `.claude/` no existía al arrancar la sesión, así que el watcher no la vigilaba; se cargará en
+   la siguiente.
+2. **`permissions.deny`** para seis patrones destructivos, que es la forma idiomática en Claude
+   Code de la barrera que pide el criterio.
+3. **`pre-commit`**: ruff con `--fix`, higiene de ficheros y **la suite completa**, que impide
+   commitear en rojo. Se verificó sola: bloqueó el commit que la introducía porque el propio
+   fichero de configuración tenía finales de línea mezclados.
+
+`ruff-format` queda en stage manual a propósito: reformatear 15.000 líneas heredadas de golpe
+haría ilegible cualquier diff posterior.
+
+**P1.4 · CI.** `.github/workflows/ci.yml` con dos jobs: *calidad* (ruff y pytest bloqueantes,
+pyright informativo) y *seguridad* (`pip-audit --strict` sobre el lock, bandit informativo).
+
+Comprobado localmente antes de subirlo, para que el CI no nazca en rojo: pip-audit no encuentra
+vulnerabilidades conocidas en los 59 paquetes del lock, y bandit da **0 de severidad alta y 0
+media**. El único hallazgo medio era un falso positivo (`B310` sobre una `urlopen` de un literal a
+127.0.0.1) y queda anotado con su justificación.
+
+**No se añade CodeQL**: en un repositorio privado necesita GitHub Advanced Security, y un workflow
+permanentemente rojo es peor que no tenerlo. bandit y pip-audit cubren esa función por ahora.
+
+### Efecto acumulado sobre el cumplimiento
+
+| # | Criterio | Al levantar la auditoría | Ahora |
+|---|---|---|---|
+| 1.1 | Oráculo de verificación | `PARCIAL` | `ALTO` — suite verde (198 tests), ruff en cero, tipos configurados |
+| 1.4 | Barreras deterministas | `AUSENTE` | `ALTO` — hook, pre-commit y CI |
+| 1.6 | Reglas modulares | `BAJO` | `ALTO` — `CLAUDE.md` raíz + acotado por carpeta |
+| 1.7 | Control de versiones | `AUSENTE` | `PARCIAL` — 10 commits; **falta el remoto** |
+| 1.9 | Auditoría de dependencias | `BAJO` | `ALTO` — declaradas, fijadas, verificadas y auditadas |
+
+Siguen igual: **1.2 TDD** (`AUSENTE`), **1.3 verificación visual** (`AUSENTE`), **1.5 context
+rot** (`PARCIAL`), **1.8 revisión adversaria** (`PARCIAL`), **1.10 rutas críticas** (`PARCIAL`).
+
+**El riesgo 1 sigue sin cerrar**: el historial vive solo en una unidad extraíble. Subirlo a un
+remoto es lo único que lo cierra.
+
+### Lo siguiente
+
+- **P2.1 · revisión adversaria** (`/code-review ultra`). Ahora ya hay 10 commits que mirar. Es la
+  deuda metodológica más clara que queda.
+- **P2.2** · documentar el esquema de salida en `contrato_datos_radiales.md` y
+  `data_dictionary.yaml`.
+- **P2.3** · escapar en `format_contract_warning_postchart`, registrar `gsw` en la provenance,
+  decidir sobre `build_health_summary` (sigue sin llamantes).
+- **P2.4** · tests de `pipeline_qc.py` (30 %) y `cli.py` (16 %).
+- **P3** · TDD de verdad para G3-3/4/5: tests primero, commit en rojo, implementación después.
