@@ -1,0 +1,75 @@
+name: CI
+
+# Analisis estatico y suite en cada push y cada pull request. Es la tercera
+# barrera, despues del hook de edicion y del pre-commit: la que no se puede
+# saltar con --no-verify.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  calidad:
+    name: Linter, tipos y tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          # 3.11 es la version minima que declara el proyecto (pyproject.toml).
+          python-version: "3.11"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          # El lock esta generado en Windows con Python 3.12; en Linux/3.11 no
+          # resuelve. Se usan los rangos, que es lo que un tercero instalaria.
+          python -m pip install -r run/requirements.txt
+          python -m pip install -r requirements-dev.txt
+
+      - name: ruff (bloqueante)
+        run: python -m ruff check .
+
+      - name: Suite de tests (bloqueante)
+        run: python -m pytest -q
+
+      - name: pyright (informativo)
+        # No bloquea: hay 111 errores heredados de la adopcion tardia del
+        # verificador de tipos. El motivo y el plan para bajarlos estan en
+        # pyproject.toml. Promover a bloqueante cuando el baseline sea 0.
+        continue-on-error: true
+        run: python -m pyright
+
+  seguridad:
+    name: Dependencias y analisis de seguridad
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Auditoria de vulnerabilidades conocidas
+        run: |
+          python -m pip install --upgrade pip pip-audit
+          # Audita el lock, que es el conjunto exacto que se despliega.
+          python -m pip_audit -r run/requirements.lock.txt --strict
+
+      - name: bandit (informativo)
+        continue-on-error: true
+        run: |
+          python -m pip install bandit
+          python -m bandit -r src run scripts -ll

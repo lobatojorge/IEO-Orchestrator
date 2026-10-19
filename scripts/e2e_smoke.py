@@ -228,7 +228,11 @@ def streamlit_health_check(timeout_s: float = 45.0) -> None:
                 out = (proc.stdout.read() if proc.stdout else "") + (proc.stderr.read() if proc.stderr else "")
                 _die(f"Streamlit terminó antes de health check:\n{out[-4000:]}")
             try:
-                with urllib.request.urlopen(url, timeout=2) as resp:
+                # `url` es el literal http://127.0.0.1:8501/... definido unas lineas
+                # arriba: el esquema es fijo y el destino es la propia maquina, asi que
+                # no hay esquema inesperado ni destino controlable desde fuera. De ahi
+                # el nosec de la linea siguiente.
+                with urllib.request.urlopen(url, timeout=2) as resp:  # nosec B310
                     if resp.status == 200:
                         _ok("Streamlit health 200 en :8501 (cierra el proceso manualmente si quedó en segundo plano)")
                         return
