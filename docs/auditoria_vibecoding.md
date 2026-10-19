@@ -3,6 +3,11 @@
 **Fecha:** 2026-10-19 · **Criterios:** `vibecoding.txt` (raíz del proyecto) ·
 **Alcance:** todo el repositorio, 15.156 líneas de Python en `src/`, `run/` y `scripts/`.
 
+> **Estado del plan:** el bloque **P0 está completado** (2026-10-19). El diagnóstico de los
+> apartados 1 y 2 se conserva tal como se levantó, porque es el punto de partida contra el que se
+> mide el progreso; las correcciones aplicadas se detallan al final, en
+> «Ejecución del plan».
+
 Toda afirmación de este documento está respaldada por una comprobación ejecutada sobre el
 proyecto, no por impresión. Donde el hallazgo me implica como agente que ha escrito el código de
 los últimos tres días, lo digo explícitamente.
@@ -536,3 +541,70 @@ tres días es la atención del usuario, y eso no escala ni es defendible en una 
 
 El orden importa: P0.1 (Git) antes que nada, porque sin historial ni el resto de las medidas se
 puede verificar que funcione.
+
+---
+
+## Ejecución del plan
+
+### P0 — completado el 2026-10-19
+
+**P0.1 · Control de versiones.** Repositorio Git creado y cuatro commits incrementales, uno por
+hito verificado:
+
+| Commit | Qué fija |
+|---|---|
+| `4d96ee3` | Estado de referencia: los tres días de trabajo quedan recuperables |
+| `02eca01` | `.gitattributes` con `eol=lf`, para que trabajar desde Windows no ensucie los diffs |
+| `1378553` | Arreglo de las dependencias de producción |
+| `74086af` | Suite en verde |
+
+Dos observaciones sobre cómo quedó:
+
+- Git rechazaba operar en `H:/IEO` con `detected dubious ownership`, porque FAT no registra
+  propiedad. Se aplicó la excepción que git mismo indica, acotada a esa ruta:
+  `git config --global --add safe.directory H:/IEO`. Es una entrada en la configuración global
+  del usuario; `safe.directory` no se puede declarar en la configuración del propio repositorio.
+- El repositorio es **huérfano**: no comparte historia con `lobatojorge/IEO-Orchestrator`, porque
+  esta copia llegó como `.zip`. Queda pendiente decidir si se trasplantan estos commits sobre un
+  clon real del remoto o si este pasa a ser el historial de referencia. **Mientras no se resuelva,
+  nada está respaldado fuera de esta máquina.**
+
+**P0.2 · Dependencias.** `run/requirements.txt` reescrito: añadidos `polars`, `pyarrow` y
+`python-calamine`; retirados `seaborn` y `xlrd`, comprobado que no se importan en ningún sitio;
+`matplotlib` y `PyYAML` separados como dependencias de scripts auxiliares, que es lo que son
+(imports diferidos en `audit_report.py` y `00_data_scout.py`, no los toca ni el pipeline ni el
+visor). Rangos de versión en todo, con límite superior en `polars`, `pandas`, `gsw` y
+`scikit-learn`.
+
+**Verificado de verdad, no por lectura:** se creó un entorno virtual virgen, se instaló solo desde
+`run/requirements.txt` y se ejecutó el pipeline completo sobre `data/demo_cnv/`. Resultado 0, tres
+perfiles procesados. De ese entorno sale `run/requirements.lock.txt`, con 59 pines exactos y la
+fecha de verificación.
+
+**P0.3 · Suite en verde: 194 tests, 0 fallos**, confirmado en tres ejecuciones seguidas para
+descartar intermitencia.
+
+- Los dos fallos de `mtime` no eran del código: comparaban frescura de ficheros confiando en
+  `time.sleep(0.05)`, y la unidad tiene granularidad de 2 s. Ahora las fechas se fijan con
+  `os.utime` a valores explícitos. Son deterministas en cualquier sistema de ficheros y, de paso,
+  instantáneos. El mismo arreglo elimina la intermitencia de `test_latest_and_resolve_ui`.
+- `test_monthly_ok_returns_empty` estaba mal planteado: exigía cero violaciones a una serie de 12
+  meses, cuando el contrato avisa —correctamente— siempre que hay menos de 5 años. Se alargó el
+  fixture a 72 meses, que es lo que el nombre del test promete, y se añadió
+  `test_monthly_short_series_warns_about_trend` para fijar la regla de la serie corta, que no
+  tenía ninguna aserción.
+- **No se cambió ningún umbral ni ninguna línea de código de producción.**
+
+### Efecto sobre el cumplimiento
+
+| # | Criterio | Antes | Ahora |
+|---|---|---|---|
+| 1.1 | Oráculo externo de verificación | `PARCIAL` | `PARCIAL` → el semáforo ya es fiable (verde), pero sigue sin linter ni tipos |
+| 1.7 | Control de versiones | `AUSENTE` | `PARCIAL` → hay historial local; falta remoto |
+| 1.9 | Auditoría de dependencias | `BAJO` | `PARCIAL` → declaradas, fijadas y verificadas; falta `pip-audit` |
+
+Los riesgos 1, 2, 3 y 4 del apartado 2 quedan mitigados. **El riesgo 1 no está cerrado del todo**
+mientras el historial viva solo en una unidad extraíble: subirlo a un remoto es lo que lo cierra.
+
+Lo demás del plan (P1 en adelante: `CLAUDE.md`, linter, tipos, hooks, CI y revisión adversaria)
+sigue pendiente y en el orden propuesto.
