@@ -1,7 +1,9 @@
-# Dependencias de desarrollo/test únicamente.
-# Producción: run/requirements.txt
+# Dependencias de desarrollo/test unicamente.
+# Produccion: run/requirements.txt (rangos) y run/requirements.lock.txt (pines).
+#
+# polars y pyarrow NO se declaran aqui: son dependencias de produccion y estan
+# en run/requirements.txt. Tenerlas solo aqui fue la causa de que durante
+# meses el fichero de produccion no las incluyera sin que nadie lo notara.
 gsw>=3.6
-pyarrow>=14.0
-polars>=0.20
 pytest>=8.0
 pytest-cov>=4.0

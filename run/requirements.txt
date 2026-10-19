@@ -1,13 +1,44 @@
-gsw
-Markdown
-matplotlib
-numpy
-pandas
-plotly
-PyYAML
-scikit_learn
-scipy
-seaborn
-statsmodels
-streamlit
-xlrd
+# Dependencias de produccion del pipeline y del visor.
+#
+# Rangos, no pines: el pin exacto y verificado esta en requirements.lock.txt.
+# El limite superior se pone solo donde una ruptura de API nos afectaria de
+# forma directa; en el resto basta el minimo.
+
+# --- Nucleo de datos -------------------------------------------------------
+# polars es la libreria de dataframes del pipeline. Rompe API entre majors,
+# asi que el limite superior es deliberado.
+polars>=1.0,<2.0
+# Necesario para la E/S de Parquet de polars.
+pyarrow>=14.0
+numpy>=1.23.5
+pandas>=2.0,<3.0
+
+# --- Oceanografia ----------------------------------------------------------
+# TEOS-10 (SCOR/IAPSO). Esta en la ruta critica: calcula la densidad
+# potencial con la que se decide Flag 4 por inversion.
+gsw>=3.6,<4.0
+
+# --- Aprendizaje automatico y estadistica ----------------------------------
+# Isolation Forest de la Capa 3.
+scikit-learn>=1.3,<2.0
+scipy>=1.10
+statsmodels>=0.14
+
+# --- Lectura de Excel ------------------------------------------------------
+# io/excel_reader.py; cli.py registra su version en provenance.json.
+python-calamine>=0.2
+
+# --- Visor e informes ------------------------------------------------------
+streamlit>=1.30
+plotly>=5.0
+# run/app.py renderiza Markdown en el visor.
+Markdown>=3.4
+
+# --- Scripts auxiliares ----------------------------------------------------
+# No las necesita el pipeline (`python run/main.py`) ni el visor: son imports
+# diferidos dentro de funciones de scripts de analisis. Se mantienen aqui
+# porque son herramientas del proyecto que se usan a mano.
+#   matplotlib -> scripts/audit_report.py
+#   PyYAML     -> src/00_data_scout.py (lee docs/data_dictionary.yaml)
+matplotlib>=3.7
+PyYAML>=6.0
