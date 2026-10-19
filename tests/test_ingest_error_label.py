@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Etiquetas cortas de errores de ingesta (cli)."""
 
 from __future__ import annotations

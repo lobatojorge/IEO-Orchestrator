@@ -14,7 +14,6 @@ import importlib.util
 import json
 import re
 import sys
-from datetime import datetime
 from pathlib import Path
 
 RUN_DIR = Path(__file__).resolve().parent
@@ -53,24 +52,22 @@ def _bootstrap_ieo_repo_path() -> None:
 
 _bootstrap_ieo_repo_path()
 
+import streamlit as st
 from pipeline_runs import (
     LATEST_SENTINEL,
     PipelineViewerLoadResult,
     clean_parquet_cache_token,
-    list_valid_run_roots,
     load_pipeline_viewer_data,
-    read_provenance_dict,
     resolve_run_root_for_ui,
 )
+
+from ieo.cnv_layout import cnv_data_tree_fingerprint
+from ieo.paths import cnv_dir
 from ieo.reports.figures_radiales import (
     build_radial_transect_map_figure,
     parse_radial_station_coords_from_methodology,
 )
 from ieo.reports.radial_cnv_geo import build_radial_geo_index, stations_to_plotly_dicts
-from ieo.cnv_layout import cnv_data_tree_fingerprint
-from ieo.paths import cnv_dir
-
-import streamlit as st
 
 st.set_page_config(
     page_title="Alerta Temprana · Calidad Ambiental · IEO",
@@ -165,10 +162,9 @@ header[data-testid="stHeader"] {
     unsafe_allow_html=True,
 )
 
-import pandas as pd
-import plotly.graph_objects as go
 import markdown
 import numpy as np
+import pandas as pd
 
 METODOLOGIA_RADIALES_CUDILLERO_MD = PROJECT_ROOT / "docs" / "metodologia_radiales_cudillero.md"
 
@@ -267,9 +263,15 @@ def _render_pipeline_provenance_banner(
     Cuatro tarjetas de proveniencia: comunican que los datos han pasado por un pipeline
     de ingesta, auditoría, QC y análisis antes de llegar al visor.
     """
-    pct_clean = round(100.0 * n_clean / max(n_clean + n_anom, 1))
-    codes_txt = station_codes or "estaciones de la radial"
-    radial_txt = f" · {radial_label}" if radial_label else ""
+    # TODO(visor): estas tres etiquetas se calculan y NUNCA se renderizan en las
+    # tarjetas de abajo, de modo que el porcentaje de datos limpios, los codigos
+    # de estacion y el nombre de la radial no llegan a la pantalla aunque los
+    # llamantes los pasen. Detectado por ruff (F841) al adoptar el linter; ver
+    # docs/auditoria_vibecoding.md. No se borra porque la intencion del autor era
+    # mostrarlas, y no se cablea a ciegas porque no hay verificacion visual.
+    pct_clean = round(100.0 * n_clean / max(n_clean + n_anom, 1))  # noqa: F841
+    codes_txt = station_codes or "estaciones de la radial"  # noqa: F841
+    radial_txt = f" · {radial_label}" if radial_label else ""  # noqa: F841
 
     _SVG_ATTRS = "width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='#00BFFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'"
     # Ingesta: base de datos / importar
@@ -417,7 +419,7 @@ def _cnv_index_cache_token(project_root: Path) -> str:
 @st.cache_data(show_spinner="Cargando perfiles .cnv de la radial…", ttl=3600)
 def _cached_radial_cnv_dataframe(project_root_str: str, radial_id: str, cache_token: str) -> tuple[pd.DataFrame, dict]:
     _ = cache_token
-    from ieo.viz.load_radial_cnv_profiles import load_radial_profiles_pandas, max_files_from_env  # noqa: PLC0415
+    from ieo.viz.load_radial_cnv_profiles import load_radial_profiles_pandas, max_files_from_env
 
     df, stats = load_radial_profiles_pandas(
         Path(project_root_str),
@@ -573,8 +575,8 @@ def _render_investigator_highlights(
         and station_id is not None
         and radial_id is not None
     ):
-        from ieo.radiales_catalog import filter_dataframe_to_radial  # noqa: PLC0415
-        from ieo.paths import cnv_dir  # noqa: PLC0415
+        from ieo.paths import cnv_dir
+        from ieo.radiales_catalog import filter_dataframe_to_radial
 
         _cnv_root = cnv_dir(PROJECT_ROOT)
         df_anom_radial, _ = filter_dataframe_to_radial(
@@ -697,7 +699,7 @@ def _render_investigator_highlights(
         "margin:14px 0 6px;'>"
         "Calidad del pipeline</p>"
         + _card_css
-        + f"<div style='display:grid;grid-template-columns:1fr 1fr;gap:8px;'>"
+        + "<div style='display:grid;grid-template-columns:1fr 1fr;gap:8px;'>"
         + _card_vio
         + _card_if
         + "</div>",
@@ -719,7 +721,7 @@ def _monthly_value_at_depth(
     col_estacion: str,
     target_depth_m: float,
 ) -> tuple[pd.DataFrame, dict[str, float | int]]:
-    from ieo.reports.monthly_at_depth import monthly_value_at_depth  # noqa: PLC0415
+    from ieo.reports.monthly_at_depth import monthly_value_at_depth
 
     return monthly_value_at_depth(
         df,
@@ -751,12 +753,12 @@ def _load_radial_viewer_frame(
     pd.Series,
 ]:
     """Carga Parquet de la corrida (`outputs/runs/`) si existe, filtrando por radial; si no, `.cnv`."""
-    import time  # noqa: PLC0415
+    import time
 
-    from ieo.paths import cnv_dir  # noqa: PLC0415
-    from ieo.radiales_catalog import RADIAL_ID_CUDILLERO, filter_dataframe_to_radial  # noqa: PLC0415
-    from ieo.radial_canonical_station import apply_canonical_station_column  # noqa: PLC0415
-    from ieo.transform.canonical_schema import resolve_depth_source_column  # noqa: PLC0415
+    from ieo.paths import cnv_dir
+    from ieo.radial_canonical_station import apply_canonical_station_column
+    from ieo.radiales_catalog import filter_dataframe_to_radial
+    from ieo.transform.canonical_schema import resolve_depth_source_column
 
     _t_load = time.perf_counter()
     pipe: PipelineViewerLoadResult | None = None
@@ -850,16 +852,14 @@ def render_radiales_explorer() -> None:
 
     _rc = _load_radial_contract_mod()
     _bootstrap_ieo_repo_path()
-    from ieo.radiales_catalog import (  # noqa: PLC0415
+    from ieo.radial_canonical_station import (
+        canonical_station_options,
+        station_display_name,
+    )
+    from ieo.radiales_catalog import (
         RADIAL_ID_CUDILLERO,
         RADIAL_ID_GIJON,
         RADIAL_STATION_CODES,
-        filter_dataframe_to_radial,
-    )
-    from ieo.radial_canonical_station import (  # noqa: PLC0415
-        apply_canonical_station_column,
-        canonical_station_options,
-        station_display_name,
     )
 
     st.session_state.setdefault("radial_id", RADIAL_ID_GIJON)
@@ -875,8 +875,7 @@ def render_radiales_explorer() -> None:
     cities: list[dict] = geo.get("cities", [])
     stations_by_radial: dict[str, list] = geo.get("stations_by_radial", {})
 
-    from viewer_presentation import (  # noqa: PLC0415
-        render_architecture_flow,
+    from viewer_presentation import (
         render_ews_hero,
     )
 
@@ -894,7 +893,7 @@ def render_radiales_explorer() -> None:
         st.stop()
 
     radial_label = city_labels[radial_id]
-    from ieo.paths import cnv_dir  # noqa: PLC0415
+    from ieo.paths import cnv_dir
 
     _cnv_root = cnv_dir(PROJECT_ROOT)
 
@@ -938,7 +937,7 @@ def render_radiales_explorer() -> None:
         unsafe_allow_html=True,
     )
 
-    from ieo.reports.figures_radiales import build_cantabrico_radials_overview_map  # noqa: PLC0415
+    from ieo.reports.figures_radiales import build_cantabrico_radials_overview_map
     fig_overview = build_cantabrico_radials_overview_map(
         cities,
         selected_radial_id=radial_id,
@@ -958,7 +957,7 @@ def render_radiales_explorer() -> None:
     if df_c is None or df_c.empty:
         n_on_disk = cnv_stats.get("n_radial_clasificados")
         if n_on_disk is None and _cnv_root.is_dir():
-            from ieo.io.cnv_radial import filter_paths_by_radial  # noqa: PLC0415
+            from ieo.io.cnv_radial import filter_paths_by_radial
 
             _all = sorted(_cnv_root.rglob("*.cnv"))
             _paths, _, _ = filter_paths_by_radial(_all, radial_id, cnv_root=_cnv_root)
@@ -1153,7 +1152,7 @@ font-family:'JetBrains Mono',monospace;">Fuente <strong style="color:#E2EAF4;">{
                 need = ["fecha", "estacion", "profundidad_m", "temperatura_c"]
                 if all(c in chk.columns for c in need):
                     try:
-                        import polars as pl  # noqa: PLC0415
+                        import polars as pl
 
                         ex = [c for c in ("cast", "acronimo") if c in chk.columns]
                         violations.extend(
@@ -1203,7 +1202,7 @@ font-family:'JetBrains Mono',monospace;">Fuente <strong style="color:#E2EAF4;">{
             )
 
         errs = [v for v in violations if v.severity == _rc.ViolationSeverity.ERROR]
-        warns = [v for v in violations if v.severity == _rc.ViolationSeverity.WARNING]
+        [v for v in violations if v.severity == _rc.ViolationSeverity.WARNING]
 
         if errs:
             st.error(
@@ -1242,8 +1241,9 @@ font-family:'JetBrains Mono',monospace;">Fuente <strong style="color:#E2EAF4;">{
         _est_name = name_by_id.get(int(selected), f"Estación {int(selected)}")
         st.subheader(f"{_est_name}")
         try:
-            import importlib  # noqa: PLC0415
-            import atac_monthly_report as _atac_mod  # noqa: PLC0415
+            import importlib
+
+            import atac_monthly_report as _atac_mod
             importlib.reload(_atac_mod)
             build_atac_monthly_figure = _atac_mod.build_atac_monthly_figure
 
@@ -1401,7 +1401,7 @@ font-family:'JetBrains Mono',monospace;">Fuente <strong style="color:#E2EAF4;">{
         btn_labels = [name_by_id.get(o, f"Estación {o}") for o in opts]
         pad = max(0, 4 - len(opts))
         bcols = st.columns(len(opts) + pad, gap="small")
-        for i, (opt, lbl) in enumerate(zip(opts, btn_labels)):
+        for i, (opt, lbl) in enumerate(zip(opts, btn_labels)):  # noqa: B905  # truncado tolerado: sin cobertura, no se verifica igualdad
             is_active = current == opt
             if bcols[i].button(
                 lbl,
@@ -1522,13 +1522,13 @@ def main() -> None:
         st.session_state["_public_run_journal_written"] = True
         try:
             _bootstrap_ieo_repo_path()
-            from ieo.observability.session_audit import append_public_run_journal_entry  # noqa: PLC0415
+            from ieo.observability.session_audit import append_public_run_journal_entry
 
             append_public_run_journal_entry(PROJECT_ROOT, kind="streamlit_dashboard_boot")
         except Exception:
             pass
 
-    from viewer_presentation import inject_presentation_css  # noqa: PLC0415
+    from viewer_presentation import inject_presentation_css
 
     st.session_state.setdefault("pipeline_run_select", LATEST_SENTINEL)
     inject_presentation_css()

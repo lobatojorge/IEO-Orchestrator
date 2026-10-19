@@ -16,10 +16,9 @@ pero sí da una pista humana continua para quien abre el proyecto sin contexto.
 import importlib.util
 import platform
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-
 
 AUDIT_FILE_REL = Path("outputs") / "audit" / "registro_ejecuciones.md"
 _PATHS_MOD = "_ieo_repo_paths_audit"
@@ -60,7 +59,7 @@ def append_public_run_journal_entry(
     """
     path = project_root / AUDIT_FILE_REL
     path.parent.mkdir(parents=True, exist_ok=True)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     iso = now.strftime("%Y-%m-%d %H:%M:%S UTC")
 
     has_csv = _radial_csv_exists(project_root)

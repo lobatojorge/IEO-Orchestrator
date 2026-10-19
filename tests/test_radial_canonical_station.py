@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Estacion canonica del transecto IEO."""
 
 from __future__ import annotations

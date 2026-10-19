@@ -5,7 +5,7 @@ import json
 import platform
 import sys
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +26,7 @@ def _sha256_file(path: Path, *, chunk_bytes: int = 1024 * 1024) -> str:
 def _safe_stat(path: Path) -> dict[str, Any]:
     try:
         st = path.stat()
-        return {"bytes": int(st.st_size), "mtime_utc": datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat()}
+        return {"bytes": int(st.st_size), "mtime_utc": datetime.fromtimestamp(st.st_mtime, tz=UTC).isoformat()}
     except Exception as exc:
         return {"error": f"{type(exc).__name__}: {exc}"}
 
@@ -81,10 +81,7 @@ def build_provenance(
     hash_limit = n if max_hash_files is None else min(n, max(0, max_hash_files))
 
     for i, p in enumerate(input_files):
-        if i < hash_limit:
-            sha = _sha256_file(p) if p.exists() and p.is_file() else None
-        else:
-            sha = None
+        sha = (_sha256_file(p) if p.exists() and p.is_file() else None) if i < hash_limit else None
         inputs.append({"path": str(p), "sha256": sha, "stat": _safe_stat(p)})
 
     if n > hash_limit:
@@ -102,7 +99,7 @@ def build_provenance(
     if n > hash_limit:
         params["sha256_computed_for"] = hash_limit
 
-    created = datetime.now(timezone.utc).isoformat()
+    created = datetime.now(UTC).isoformat()
     return Provenance(
         run_id=run_id,
         created_at_utc=created,

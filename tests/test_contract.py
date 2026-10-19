@@ -21,24 +21,22 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ieo.validation.radial_contract import (
-    DEFAULT_THRESHOLDS,
-    Violation,
-    ViolationSeverity,
-    validate_canonical_ctd_polars,
-    validate_monthly_radial_series,
-    validate_profile_dataframe,
-    filter_sampling_dates_pandas,
-    validate_sampling_dates_pandas,
-)
 from ieo.validation.generic_series_contract import (
     GenericContractThresholds,
     check_absolute_range,
     check_duplicate_timestamps,
-    check_time_gaps,
     run_generic_contract,
 )
-
+from ieo.validation.radial_contract import (
+    DEFAULT_THRESHOLDS,
+    Violation,
+    ViolationSeverity,
+    filter_sampling_dates_pandas,
+    validate_canonical_ctd_polars,
+    validate_monthly_radial_series,
+    validate_profile_dataframe,
+    validate_sampling_dates_pandas,
+)
 
 # ---------------------------------------------------------------------------
 # Utilidades de construcción de datos sintéticos

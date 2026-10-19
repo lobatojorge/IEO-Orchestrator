@@ -11,7 +11,6 @@ from ieo.pipeline_cache import (
     entry_matches_file,
     load_manifest,
     publish_canonical_to_cache,
-    publish_qc_to_cache,
     save_manifest,
     try_copy_cached_canonical,
     try_copy_cached_qc_triplet,

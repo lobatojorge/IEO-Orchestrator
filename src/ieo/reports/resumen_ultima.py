@@ -9,7 +9,6 @@ Genera:
 from __future__ import annotations
 
 import html
-import json
 from pathlib import Path
 from typing import Any
 
@@ -136,7 +135,7 @@ def format_run_footer(
     if n_quarantine:
         lines.append(f"    En cuarentena       {n_quarantine}  (data/quarantine/)")
     if artifacts.get("clean_all"):
-        lines.append(f"    Parquet consolidado perfiles_all.ctd_clean.parquet")
+        lines.append("    Parquet consolidado perfiles_all.ctd_clean.parquet")
     lines.append("")
     return "\n".join(lines)
 

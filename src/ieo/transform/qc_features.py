@@ -71,7 +71,7 @@ def compute_vertical_gradients(
     perfil sube o baja. El primer nivel de cada tramo no tiene predecesor y recibe la mediana
     del tramo, no 0.0: un nivel sin derivada no es un nivel "tranquilo".
     """
-    n = int(len(values))
+    n = len(values)
     out = np.full(n, np.nan, dtype=float)
     for a, b in monotonic_depth_segment_bounds(depth, min_len=2):
         dz = np.diff(depth[a:b])
@@ -93,7 +93,7 @@ def compute_spike_scores(depth: np.ndarray, values: np.ndarray) -> np.ndarray:
     aunque sea muy pronunciada, da spike ~ 0 porque el punto esta sobre esa recta; solo un
     pico de un unico nivel se separa. Los extremos de cada tramo reciben la mediana del tramo.
     """
-    n = int(len(values))
+    n = len(values)
     out = np.full(n, np.nan, dtype=float)
     for a, b in monotonic_depth_segment_bounds(depth, min_len=3):
         vs = values[a:b]
@@ -154,7 +154,7 @@ def build_feature_matrix(
     es invariante a reescalados monotonos por columna. Todas las columnas son no negativas, de
     modo que "mas grande" significa siempre "mas raro".
     """
-    n = int(len(depth))
+    n = len(depth)
     zeros = np.zeros(n, dtype=float)
 
     t_res = (

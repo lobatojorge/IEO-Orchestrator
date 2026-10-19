@@ -11,13 +11,13 @@ indicadores visuales claros (✅ ⚠️ ❌) y esquema de flujo del pipeline.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import html
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-
 
 # ---------------------------------------------------------------------------
 # Helpers de integridad
@@ -329,7 +329,7 @@ def _render_step(step: dict[str, Any], idx: int) -> str:
     generated = step.get("generated_at_utc", "")
 
     # Resumen como lista limpia
-    summary_html = "".join(f"<li>{html.escape(l)}</li>" for l in summary if l.strip())
+    summary_html = "".join(f"<li>{html.escape(line)}</li>" for line in summary if line.strip())
     summary_block = f"<ul style='margin:0; padding-left:18px;'>{summary_html}</ul>" if summary_html else ""
 
     # Errores
@@ -511,10 +511,8 @@ def _global_stats(steps: list[dict[str, Any]]) -> tuple[int, int, int, int]:
     for s in steps:
         m = s.get("metrics", {})
         v = m.get("n_rows_anomalies") or m.get("n_anomalies") or 0
-        try:
+        with contextlib.suppress(Exception):
             n_quar += int(v)
-        except Exception:
-            pass
     return len(steps), n_ok, n_err, n_quar
 
 
@@ -545,7 +543,7 @@ def write_logbook(
     checkpoints_dir = run_root / "checkpoints"
     steps = _load_checkpoints(checkpoints_dir)
     prov = _load_provenance(run_root)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     now_str = now.strftime("%Y-%m-%d %H:%M UTC")
 
     n_pasos, n_ok, n_err, n_quar = _global_stats(steps)

@@ -16,6 +16,7 @@ Este módulo devuelve:
 """
 
 import importlib.util
+import itertools
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -62,10 +63,10 @@ def _describe_long_month_gaps(
     s = pd.to_datetime(dates, errors="coerce").dropna().sort_values()
     if s.empty or len(s) < 2:
         return [], ""
-    periods = sorted({p for p in s.dt.to_period("M")})
+    periods = sorted(set(s.dt.to_period("M")))
     gaps: list[tuple[int, str, str]] = []
     lines: list[str] = []
-    for a_per, b_per in zip(periods[:-1], periods[1:]):
+    for a_per, b_per in itertools.pairwise(periods):
         gap = int(b_per.ordinal - a_per.ordinal - 1)
         if gap >= min_gap_months:
             a_ts = a_per.to_timestamp(how="start")
@@ -142,13 +143,13 @@ def build_atac_monthly_figure(
     base["fecha"] = pd.to_datetime(base["fecha"], errors="coerce")
     base["temp_5m"] = pd.to_numeric(base["temp_5m"], errors="coerce")
     base = base.dropna(subset=["fecha"]).sort_values("fecha")
-    from ieo.validation.radial_contract import filter_sampling_dates_pandas  # noqa: PLC0415
+    from ieo.validation.radial_contract import filter_sampling_dates_pandas
 
     base, _ = filter_sampling_dates_pandas(base, col_fecha="fecha")
     if base.empty:
         raise ValueError("Serie mensual vacía tras filtrar fechas fuera de rango operativo.")
 
-    gap_lines, gap_summary = _describe_long_month_gaps(base["fecha"], min_gap_months=3)
+    _gap_lines, gap_summary = _describe_long_month_gaps(base["fecha"], min_gap_months=3)
 
     dec, meta_m = analysis.decompose_marcos_holdout_last_n(
         base,
@@ -208,7 +209,7 @@ def build_atac_monthly_figure(
                 x=work.loc[good, "fecha"],
                 y=work.loc[good, "temp_train_hi_95"],
                 mode="lines",
-                line=dict(width=0),
+                line={"width": 0},
                 showlegend=False,
                 hoverinfo="skip",
                 legendgroup="modelo",
@@ -219,7 +220,7 @@ def build_atac_monthly_figure(
                 x=work.loc[good, "fecha"],
                 y=work.loc[good, "temp_train_lo_95"],
                 mode="lines",
-                line=dict(width=0),
+                line={"width": 0},
                 fill="tonexty",
                 fillcolor="rgba(16,78,139,0.18)",
                 name="Modelo: rango esperable 95%",
@@ -229,7 +230,7 @@ def build_atac_monthly_figure(
             )
         )
 
-    from ieo.reports.plot_gaps import add_lines_only_by_segments  # noqa: PLC0415
+    from ieo.reports.plot_gaps import add_lines_only_by_segments
 
     obs_df = work.loc[ok]
     ht = f"modelo:(%{{y:.2f}} {var_units})<extra></extra>"
@@ -240,10 +241,10 @@ def build_atac_monthly_figure(
         obs_df["fecha"],
         obs_df["fitted"],
         name="Modelo base (tendencia + ciclo mensual)",
-        line=dict(color="#104E8B", width=1.8, dash="dash"),
+        line={"color": "#104E8B", "width": 1.8, "dash": "dash"},
         legendgroup="modelo",
         hovertemplate=ht,
-        hoverlabel=dict(namelength=0),
+        hoverlabel={"namelength": 0},
     )
 
     # (3) Observación — solo marcadores
@@ -253,11 +254,11 @@ def build_atac_monthly_figure(
             y=obs_df["observation"],
             mode="markers",
             name="Observación",
-            marker=dict(color="#104E8B", size=7, symbol="circle-open"),
+            marker={"color": "#104E8B", "size": 7, "symbol": "circle-open"},
             legendgroup="obs",
             legendgrouptitle_text="Observación",
             hovertemplate=f"(%{{y:.2f}} {var_units})<extra></extra>",
-            hoverlabel=dict(namelength=0),
+            hoverlabel={"namelength": 0},
         )
     )
 
@@ -276,7 +277,7 @@ def build_atac_monthly_figure(
                     x=wf["fecha"],
                     y=wf[hi],
                     mode="lines",
-                    line=dict(width=0),
+                    line={"width": 0},
                     showlegend=False,
                     hoverinfo="skip",
                     legendgroup="forecast",
@@ -287,7 +288,7 @@ def build_atac_monthly_figure(
                     x=wf["fecha"],
                     y=wf[lo],
                     mode="lines",
-                    line=dict(width=0),
+                    line={"width": 0},
                     fill="tonexty",
                     fillcolor=f"rgba(139,26,26,{alpha_fill})",
                     name="Bandas (95%, 75%, 50%)" if lab == "95" else f"banda {lab}%",
@@ -302,10 +303,10 @@ def build_atac_monthly_figure(
             wf["fecha"],
             wf["temp_fc_mean"],
             name="media",
-            line=dict(color=red, width=2.0),
+            line={"color": red, "width": 2.0},
             legendgroup="forecast",
             hovertemplate=f"modelo:(%{{y:.2f}} {var_units})<extra></extra>",
-            hoverlabel=dict(namelength=0),
+            hoverlabel={"namelength": 0},
         )
         # Bandas invisibles con un solo mes: reforzar con segmentos verticales
         if len(wf) == 1:
@@ -322,7 +323,7 @@ def build_atac_monthly_figure(
                         x=[fx, fx],
                         y=[y0, y1],
                         mode="lines",
-                        line=dict(width=6, color=f"rgba(139,26,26,{alpha_fill + 0.25})"),
+                        line={"width": 6, "color": f"rgba(139,26,26,{alpha_fill + 0.25})"},
                         showlegend=False,
                         hoverinfo="skip",
                         legendgroup="forecast",
@@ -336,24 +337,24 @@ def build_atac_monthly_figure(
         template="simple_white",
         height=400,
         hovermode="x unified",
-        title=dict(
-            text=f"{var_label} mensual · {station_label} · {depth_m} m",
-            font=dict(family="Plus Jakarta Sans, sans-serif", size=13, color="#A8BBCF"),
-            x=0.0,
-            xanchor="left",
-            pad=dict(l=6, t=4),
-        ),
-        legend=dict(
-            orientation="v",
-            yanchor="middle",
-            y=0.5,
-            xanchor="left",
-            x=1.02,
-            font=dict(size=11),
-        ),
-        margin=dict(t=50, b=40, r=150),
-        xaxis=dict(title="", hoverformat="%B %Y"),
-        yaxis=dict(title=f"{var_units}"),
+        title={
+            "text": f"{var_label} mensual · {station_label} · {depth_m} m",
+            "font": {"family": "Plus Jakarta Sans, sans-serif", "size": 13, "color": "#A8BBCF"},
+            "x": 0.0,
+            "xanchor": "left",
+            "pad": {"l": 6, "t": 4},
+        },
+        legend={
+            "orientation": "v",
+            "yanchor": "middle",
+            "y": 0.5,
+            "xanchor": "left",
+            "x": 1.02,
+            "font": {"size": 11},
+        },
+        margin={"t": 50, "b": 40, "r": 150},
+        xaxis={"title": "", "hoverformat": "%B %Y"},
+        yaxis={"title": f"{var_units}"},
     )
 
     # Pie de figura — 5 preguntas Q&A para el grid del visor.
@@ -366,16 +367,16 @@ def build_atac_monthly_figure(
     )
 
     footer_md = "\n\n---\n\n".join([
-        f"¿Por qué la línea serpentea?|||"
-        f"La curva discontinua incorpora un <b>ciclo estacional mensual</b> ajustado sobre el histórico: "
-        f"sube en verano y baja en invierno. Antes, con datos de varias radiales mezcladas, ese patrón quedaba "
-        f"enmascarado por la dispersión.",
+        "¿Por qué la línea serpentea?|||"
+        "La curva discontinua incorpora un <b>ciclo estacional mensual</b> ajustado sobre el histórico: "
+        "sube en verano y baja en invierno. Antes, con datos de varias radiales mezcladas, ese patrón quedaba "
+        "enmascarado por la dispersión.",
 
-        f"¿Cómo se agrupan los datos si hay varios lances en un mismo mes?|||"
-        f"Si en un mismo mes se realizan varias campañas o lances de CTD, <b>no se calcula la media</b> de los valores. "
-        f"En su lugar, el sistema selecciona el lance que ha alcanzado la <b>mayor profundidad máxima (z_max)</b>. "
-        f"Esto garantiza la integridad del perfil vertical (los lances menos profundos suelen ser lances abortados o de prueba) "
-        f"y evita sesgar o difuminar las masas de agua mezclando campañas de fechas distintas.",
+        "¿Cómo se agrupan los datos si hay varios lances en un mismo mes?|||"
+        "Si en un mismo mes se realizan varias campañas o lances de CTD, <b>no se calcula la media</b> de los valores. "
+        "En su lugar, el sistema selecciona el lance que ha alcanzado la <b>mayor profundidad máxima (z_max)</b>. "
+        "Esto garantiza la integridad del perfil vertical (los lances menos profundos suelen ser lances abortados o de prueba) "
+        "y evita sesgar o difuminar las masas de agua mezclando campañas de fechas distintas.",
 
         f"¿Qué es la banda azul?|||"
         f"Muestra el <b>rango esperable</b> del ajuste Marcos (±95 % sobre residuos iid, σ≈{sigma_txt}). "
@@ -389,10 +390,10 @@ def build_atac_monthly_figure(
         f"¿Por qué hay períodos sin puntos?|||"
         f"{gap_answer}",
 
-        f"¿Puedo usar estos valores en un informe?|||"
-        f"Este visor es una herramienta de exploración. Los resultados deben contrastarse con "
-        f"el <b>informe científico firmado</b> y la auditoría del instrumental de campaña antes "
-        f"de su uso en documentos oficiales.",
+        "¿Puedo usar estos valores en un informe?|||"
+        "Este visor es una herramienta de exploración. Los resultados deben contrastarse con "
+        "el <b>informe científico firmado</b> y la auditoría del instrumental de campaña antes "
+        "de su uso en documentos oficiales.",
     ])
 
     meta = {**meta_m, **meta_a}

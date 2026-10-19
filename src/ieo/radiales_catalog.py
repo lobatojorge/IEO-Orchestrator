@@ -70,7 +70,7 @@ def attach_radial_id(
     Si la columna existe pero está vacía (p. ej. Parquet antiguo con ``cast`` = stem sin E1GI),
     se vuelve a inferir.
     """
-    from ieo.io.cnv_radial import classify_cnv_radial, radial_id_from_source_reference  # noqa: PLC0415
+    from ieo.io.cnv_radial import classify_cnv_radial, radial_id_from_source_reference
 
     out = df.copy()
     needs_fill = "radial_id" not in out.columns or not out["radial_id"].notna().any()

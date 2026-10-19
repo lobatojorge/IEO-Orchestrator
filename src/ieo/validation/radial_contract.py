@@ -22,6 +22,7 @@ Integración
 
 from __future__ import annotations
 
+import contextlib
 import os
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -123,15 +124,11 @@ def default_thresholds_from_env() -> RadialContractThresholds:
     raw_max = os.environ.get("IEO_SAMPLING_YEAR_MAX", "").strip()
     kwargs: dict[str, int] = {}
     if raw_min:
-        try:
+        with contextlib.suppress(ValueError):
             kwargs["sampling_year_min"] = int(raw_min)
-        except ValueError:
-            pass
     if raw_max:
-        try:
+        with contextlib.suppress(ValueError):
             kwargs["sampling_year_max"] = int(raw_max)
-        except ValueError:
-            pass
     y0 = kwargs.get("sampling_year_min", base.sampling_year_min)
     y1 = kwargs.get("sampling_year_max", base.sampling_year_max)
     if y0 > y1:
@@ -156,7 +153,7 @@ def validate_sampling_dates_pandas(
         return out
 
     ts = pd.to_datetime(df[col_fecha], errors="coerce", utc=False)
-    n = int(len(ts))
+    n = len(ts)
     if n == 0:
         return out
 
@@ -273,7 +270,7 @@ def monotonic_depth_segment_bounds(
     Es la única definición de «tramo monótono» del proyecto: la usan el contrato
     (`_iter_monotonic_depth_segments`), las puertas físicas y las features del IF.
     """
-    n = int(len(z))
+    n = len(z)
     if n < min_len:
         return []
     breaks = np.flatnonzero(np.diff(z) < -float(depth_reset_drop_m)) + 1
@@ -281,7 +278,7 @@ def monotonic_depth_segment_bounds(
     ends = np.concatenate((breaks, [n]))
     return [
         (int(a), int(b))
-        for a, b in zip(starts.tolist(), ends.tolist())
+        for a, b in zip(starts.tolist(), ends.tolist(), strict=True)
         if b - a >= min_len
     ]
 
@@ -593,7 +590,7 @@ def validate_monthly_radial_series(
                         f"Estación {int(est)}: solo {len(years_arr)} año(s) de datos "
                         f"(mínimo {th.min_years_for_trend} para tendencia interanual). "
                         "Revisar calibración si la serie es reciente.",
-                        {"estacion": int(est), "n_years": int(len(years_arr)), "min_required": th.min_years_for_trend},
+                        {"estacion": int(est), "n_years": len(years_arr), "min_required": th.min_years_for_trend},
                     )
                 )
             if len(years_arr) >= th.min_years_for_trend:
@@ -739,7 +736,7 @@ def format_contract_warning_postchart(v: Violation) -> str:
     Texto breve para avisos WARNING tras la gráfica (evita interpretarlos como fallo de datos).
     """
     d = v.details or {}
-    
+
     # Mapeo de códigos a títulos limpios e iconos
     _MAP = {
         # Series mensuales
@@ -752,7 +749,7 @@ def format_contract_warning_postchart(v: Violation) -> str:
         "temp_annual_median_trend_extreme": ("🚨", "Pendiente de mediana anual extrema"),
         "temp_window_median_shift": ("🔄", "Cambio en la mediana trienal"),
         "series_too_short_for_trend": ("📅", "Serie demasiado corta para tendencia"),
-        
+
         "sampling_date_unparseable": ("📅", "Fecha de muestreo no parseable"),
         "sampling_date_partially_missing": ("📅", "Fechas parcialmente omitidas"),
         "sampling_date_out_of_calendar_range": ("📅", "Fecha fuera del rango permitido"),
@@ -763,7 +760,7 @@ def format_contract_warning_postchart(v: Violation) -> str:
         "temp_large_vertical_jump": ("📉", "Salto vertical de temperatura crítico"),
         "temp_moderate_vertical_jump": ("📉", "Salto vertical de temperatura moderado"),
     }
-    
+
     if v.code in _MAP:
         icon, title = _MAP[v.code]
     else:
@@ -774,7 +771,7 @@ def format_contract_warning_postchart(v: Violation) -> str:
         elif cleaned_code.startswith("sal_"):
             cleaned_code = cleaned_code[4:]
         title = cleaned_code.replace("_", " ").strip().capitalize()
-    
+
     if v.code == "temp_window_median_shift":
         yl = d.get("years_last") or []
         yp = d.get("years_prev") or []
@@ -799,7 +796,7 @@ def format_contract_warning_postchart(v: Violation) -> str:
                 f"{icon} <b>{title} (est. {est}):</b> cambia ~<b>{float(slope):+.3f} °C/año</b>. "
                 "*Puede deberse a mezcla de fuentes o calibración; no es un fallo automático.*"
             )
-            
+
     msg = v.message
     # Limpiar el código si viene prefijado en v.message
     msg_clean = msg.replace(f"{v.code}: ", "")

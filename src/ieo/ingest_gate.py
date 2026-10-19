@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import shutil
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ieo.io.cnv_header import (
@@ -121,7 +121,7 @@ def _quarantine(source: Path, *, project_root: Path, reasons: list[str]) -> Gate
     q_dir = project_root / "data" / "quarantine"
     q_dir.mkdir(parents=True, exist_ok=True)
 
-    ts = datetime.now(tz=timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    ts = datetime.now(tz=UTC).strftime("%Y%m%dT%H%M%SZ")
     dest = q_dir / f"{ts}_{source.name}"
 
     try:

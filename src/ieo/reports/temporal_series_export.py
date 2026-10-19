@@ -26,7 +26,7 @@ def write_temporal_temperature_html(
     if work.empty:
         raise ValueError("Serie mensual vacía; no se puede generar HTML.")
 
-    from ieo.reports.plot_gaps import add_line_markers_by_segments  # noqa: PLC0415
+    from ieo.reports.plot_gaps import add_line_markers_by_segments
 
     fig = go.Figure()
     add_line_markers_by_segments(
@@ -34,16 +34,16 @@ def write_temporal_temperature_html(
         work["fecha"],
         work["valor_prof"],
         name=f"T a {depth_m:g} m",
-        line=dict(color="#00BFFF", width=2),
-        marker=dict(size=6),
+        line={"color": "#00BFFF", "width": 2},
+        marker={"size": 6},
     )
     fig.update_layout(
         template="plotly_dark",
-        title=dict(text=f"{title}<br><sup style='font-size:0.75em'>{subtitle}</sup>", x=0.02),
+        title={"text": f"{title}<br><sup style='font-size:0.75em'>{subtitle}</sup>", "x": 0.02},
         xaxis_title="Mes",
         yaxis_title=y_label,
         height=520,
-        margin=dict(t=80, b=60),
+        margin={"t": 80, "b": 60},
         hovermode="x unified",
     )
     fig.write_html(str(out_html), include_plotlyjs="cdn", full_html=True)

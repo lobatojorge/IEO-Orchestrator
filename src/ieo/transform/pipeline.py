@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +22,7 @@ class PipelineConfig:
     se toca aquí y el resto del pipeline se mantiene estable.
     """
 
-    schema: CTDCanonicalSchema = CTDCanonicalSchema()
+    schema: CTDCanonicalSchema = field(default_factory=CTDCanonicalSchema)
 
 
 class ReaderFactory:

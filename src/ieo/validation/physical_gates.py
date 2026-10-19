@@ -115,7 +115,7 @@ def _stuck_one_variable(
     Un valor repetido una sola vez es normal (resolucion del sensor). Lo patologico es la
     repeticion sostenida mientras la sonda sigue descendiendo.
     """
-    n = int(len(v))
+    n = len(v)
     out = np.zeros(n, dtype=bool)
     k = max(2, int(run_length))
     for a, b in monotonic_depth_segment_bounds(z, min_len=k):
@@ -196,7 +196,7 @@ def check_density_inversion(
     Devuelve ``(fail, evaluated)``. ``evaluated=False`` donde falta salinidad o no hay `gsw`:
     "no se pudo comprobar" nunca equivale a "esta mal".
     """
-    n = int(len(depth))
+    n = len(depth)
     fail = np.zeros(n, dtype=bool)
     evaluated = np.zeros(n, dtype=bool)
 
@@ -279,7 +279,7 @@ def check_vertical_jump(
     Pares con delta z fuera de [min_dz, max_dz] se ignoran: demasiado cerca es ruido del sensor y
     demasiado lejos ya no es un gradiente local. Se marca el nivel inferior del par.
     """
-    n = int(len(values))
+    n = len(values)
     error = np.zeros(n, dtype=bool)
     warn = np.zeros(n, dtype=bool)
     bands = _jump_bands(kind, thresholds)
@@ -364,7 +364,11 @@ def run_physical_gates(
 
     reasons: list[str] = []
     for r, s_stuck, d, j in zip(
-        fail_range.tolist(), fail_stuck.tolist(), fail_density.tolist(), fail_jump.tolist()
+        fail_range.tolist(),
+        fail_stuck.tolist(),
+        fail_density.tolist(),
+        fail_jump.tolist(),
+        strict=True,
     ):
         parts: list[str] = []
         if r:
@@ -390,7 +394,7 @@ def run_physical_gates(
         suspect_reasons=suspect_reasons,
         reasons=reasons,
         metrics={
-            "n_rows": int(len(depth)),
+            "n_rows": len(depth),
             "n_missing": int(missing.sum()),
             "n_fail_gross_range": int(fail_range.sum()),
             "n_fail_stuck": int(fail_stuck.sum()),

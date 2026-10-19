@@ -115,7 +115,7 @@ def assign_qc_flags(
     las puertas fisicas producen Flag 4. Asi el sistema arranca en frio sin inventarse una
     frontera de decision.
     """
-    n = int(len(physical_fail))
+    n = len(physical_fail)
     flags = np.full(n, FLAG_GOOD, dtype=np.int8)
     reasons = [REASON_GOOD] * n
 

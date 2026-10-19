@@ -11,11 +11,12 @@ este paso y se pasan por ruta: cada trabajador ve un unico perfil y no podria ca
 
 from __future__ import annotations
 
+import contextlib
 import os
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 from ieo.observability.anomaly import IsolationForestConfig, detect_anomalies_isolation_forest
 from ieo.observability.hitl import load_threshold
@@ -93,10 +94,8 @@ def _qc_one_impl(
 
     if reuse and qc_outputs_up_to_date(can_path, run_data_dir):
         n_anom = 0
-        try:
+        with contextlib.suppress(Exception):
             n_anom = pl.scan_parquet(anom_p).select(pl.len()).collect().item()
-        except Exception:
-            pass
         n_contract = 0
         try:
             df = pl.read_parquet(can_path)

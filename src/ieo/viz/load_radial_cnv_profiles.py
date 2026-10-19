@@ -13,15 +13,15 @@ from pathlib import Path
 import pandas as pd
 import polars as pl
 
-from ieo.paths import cnv_dir
 from ieo.io.cnv_header import (
     parse_cnv_column_names_from_path,
     parse_cnv_station_number_from_path,
-    parse_station_from_folder_name,
     parse_station_from_filename,
+    parse_station_from_folder_name,
 )
 from ieo.io.cnv_radial import classify_cnv_radial, filter_paths_by_radial
 from ieo.io.cnv_reader import CnvReader
+from ieo.paths import cnv_dir
 from ieo.transform.canonical_schema import (
     CTDCanonicalSchema,
     ensure_profundidad_m_pandas,
@@ -123,13 +123,13 @@ def load_radial_profiles_pandas(
         return pd.DataFrame(), stats
 
     out = pd.concat(frames, ignore_index=True)
-    from ieo.radial_canonical_station import apply_canonical_station_column  # noqa: PLC0415
+    from ieo.radial_canonical_station import apply_canonical_station_column
 
     out = apply_canonical_station_column(out, radial_id, overwrite=True)
     out, n_drop_dates = filter_sampling_dates_pandas(out, col_fecha="fecha")
     if n_drop_dates:
         stats["n_filas_fecha_fuera_rango"] = n_drop_dates
-    stats["n_filas"] = int(len(out))
+    stats["n_filas"] = len(out)
     if "fecha" in out.columns:
         fc = pd.to_datetime(out["fecha"], errors="coerce").dropna()
         if len(fc):

@@ -69,7 +69,7 @@ def add_line_markers_by_segments(
                 x=xs,
                 y=ys,
                 mode="lines+markers",
-                name=name if i == 0 else name,
+                name=name,
                 line=line or {},
                 marker=marker or {},
                 legendgroup=legendgroup,

@@ -17,7 +17,6 @@ Códigos de salida
 import sys
 from pathlib import Path
 
-
 RUN_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = RUN_DIR.parent
 
@@ -28,7 +27,7 @@ def main() -> None:
         sys.path.insert(0, str(src_dir))
 
     try:
-        from ieo.observability.session_audit import append_public_run_journal_entry  # noqa: E402
+        from ieo.observability.session_audit import append_public_run_journal_entry
 
         append_public_run_journal_entry(
             PROJECT_ROOT,
@@ -38,7 +37,7 @@ def main() -> None:
     except Exception:
         pass
 
-    from ieo.cli import run_pipeline  # noqa: E402
+    from ieo.cli import run_pipeline
 
     raise SystemExit(int(run_pipeline(project_root=PROJECT_ROOT)))
 

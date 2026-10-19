@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import polars as pl
-
 from ieo.io.cnv_reader import CnvReader
 from ieo.transform.canonical_schema import (
     CTDCanonicalSchema,

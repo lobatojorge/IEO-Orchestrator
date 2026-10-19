@@ -29,14 +29,14 @@ def test_resolve_default_all(clear_pipeline_env: None) -> None:
 
 def test_resolve_pipeline_radial_gijon(clear_pipeline_env: None, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(PIPELINE_RADIAL_ENV, "gijon")
-    scope, warns, err = resolve_pipeline_scope()
+    scope, _warns, err = resolve_pipeline_scope()
     assert scope == "gijon"
     assert err is None
 
 
 def test_resolve_invalid_radial(clear_pipeline_env: None, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(PIPELINE_RADIAL_ENV, "marsella")
-    scope, warns, err = resolve_pipeline_scope()
+    scope, _warns, err = resolve_pipeline_scope()
     assert scope is None
     assert err is not None
     assert "marsella" in err
@@ -44,7 +44,7 @@ def test_resolve_invalid_radial(clear_pipeline_env: None, monkeypatch: pytest.Mo
 
 def test_legacy_only_cudillero(clear_pipeline_env: None, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("IEO_ONLY_CUDILLERO", "1")
-    scope, warns, err = resolve_pipeline_scope()
+    scope, _warns, err = resolve_pipeline_scope()
     assert scope == "cudillero"
     assert err is None
 

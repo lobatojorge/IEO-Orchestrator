@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Capa de presentacion EWS del visor Streamlit."""
 
 from __future__ import annotations
@@ -210,11 +209,11 @@ def render_alert_stream(*, extra_lines: list[tuple[str, str]] | None = None) -> 
     lines = list(extra_lines or [])
     if not lines:
         return
-    
+
     has_error = any(s == "error" for s, _ in lines)
     panel_class = "" if has_error else "warn"
     panel_title = "Errores del Contrato de Datos" if has_error else "Avisos del Contrato de Datos"
-    
+
     body = "".join(
         f"<div style='display:flex;align-items:flex-start;gap:8px;padding:8px 0;"
         f"border-bottom:1px solid rgba(255,255,255,0.05);line-height:1.4;'>"

@@ -203,10 +203,7 @@ def is_rcan_campaign(cruise: str) -> bool:
     c = (cruise or "").lower()
     if not _RCAN_CAMPAIGN_RE.search(c):
         return False
-    for _, keywords in _CRUISE_KEYWORDS:
-        if any(k in c for k in keywords):
-            return False
-    return True
+    return all(not any(k in c for k in keywords) for _, keywords in _CRUISE_KEYWORDS)
 
 
 def classify_radial_by_position(lat_deg: float | None, lon_deg: float | None) -> str | None:

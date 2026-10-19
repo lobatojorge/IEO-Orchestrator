@@ -18,15 +18,13 @@ import polars as pl
 
 from ieo.io.base import ReadResult
 from ieo.io.cnv_header import (
-    parse_station_from_folder_name,
     CNV_NAME_LINE_RE,
     CNV_START_TIME_RE,
-    _MONTHS,
     _start_time_iso_from_match,
-    parse_cnv_station_number_from_path,
     parse_cnv_start_time_iso_from_path,
-    parse_station_from_folder_name,
+    parse_cnv_station_number_from_path,
     parse_station_from_filename,
+    parse_station_from_folder_name,
     reconcile_start_time_year,
 )
 from ieo.io.cnv_radial import classify_cnv_radial, read_cnv_radial_hints
@@ -98,7 +96,7 @@ class CnvReader:
 
         df = pl.DataFrame(
             {name: [row[i] for row in rows] for i, name in enumerate(col_names)},
-            schema={name: pl.Float64 for name in col_names},
+            schema=dict.fromkeys(col_names, pl.Float64),
         )
 
         lf = df.lazy()
@@ -113,7 +111,7 @@ class CnvReader:
             st_num = parse_station_from_folder_name(source)
         if st_num is None:
             st_num = parse_station_from_filename(source)
-            
+
         if st_num is not None and "estacion" not in schema_cols:
             lf = lf.with_columns(pl.lit(st_num).cast(pl.Int32).alias("estacion"))
 
@@ -123,7 +121,7 @@ class CnvReader:
         rid = classify_cnv_radial(source)
         lf = lf.with_columns(pl.lit(rid).cast(pl.Utf8).alias("radial_id"))
 
-        from ieo.radial_canonical_station import resolve_canonical_station  # noqa: PLC0415
+        from ieo.radial_canonical_station import resolve_canonical_station
 
         hints = read_cnv_radial_hints(source)
         st_folder = parse_station_from_folder_name(source)

@@ -207,7 +207,7 @@ def _resolve_strata(df: pl.DataFrame, *, config: IsolationForestConfig) -> list[
                 return f"{lo:.0f}-{hi:.0f}"
         return "deep"
 
-    return [f"{r}|{_band(d)}" for r, d in zip(radials, depths)]
+    return [f"{r}|{_band(d)}" for r, d in zip(radials, depths, strict=True)]
 
 
 MERGED_STRATUM_SUFFIX = "|merged"
@@ -600,7 +600,7 @@ def detect_anomalies_isolation_forest(
 
     metrics: dict[str, Any] = {
         "n_rows": int(n),
-        "n_features": int(len(feature_cols)),
+        "n_features": len(feature_cols),
         "n_anomalies": int(flag_result.metrics["n_flag_4"]),
         "contamination": config.contamination,
         "n_estimators": int(config.n_estimators),

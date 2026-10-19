@@ -28,9 +28,7 @@ import polars as pl
 CLIMATOLOGY_FILENAME = "ctd_clim.parquet"
 
 #: Bordes de los bins de profundidad (m): finos en superficie, gruesos en el fondo.
-DEPTH_BIN_EDGES: tuple[float, ...] = tuple(
-    [*np.arange(0.0, 50.0, 5.0), *np.arange(50.0, 200.0, 10.0), *np.arange(200.0, 2000.0, 25.0)]
-)
+DEPTH_BIN_EDGES: tuple[float, ...] = (*np.arange(0.0, 50.0, 5.0), *np.arange(50.0, 200.0, 10.0), *np.arange(200.0, 2000.0, 25.0))
 
 #: Minimo de muestras historicas para fiarse de una celda de la climatologia.
 MIN_SAMPLES_PER_CELL = 10
@@ -113,7 +111,7 @@ def _collect_levels(canonical_paths: list[Path]) -> pl.DataFrame:
             sel = sel.with_columns(pl.lit(None, dtype=dtype).alias(missing))
         frames.append(sel.select(wanted))
     if not frames:
-        return pl.DataFrame(schema={c: pl.Utf8 for c in wanted})
+        return pl.DataFrame(schema=dict.fromkeys(wanted, pl.Utf8))
     out = pl.concat(frames, how="vertical_relaxed")
     month = (
         pl.col("fecha").dt.month().fill_null(0)
@@ -188,7 +186,7 @@ class ClimatologyLookup:
     min_samples: int = MIN_SAMPLES_PER_CELL
 
     @classmethod
-    def from_frame(cls, table: pl.DataFrame, *, min_samples: int = MIN_SAMPLES_PER_CELL) -> "ClimatologyLookup":
+    def from_frame(cls, table: pl.DataFrame, *, min_samples: int = MIN_SAMPLES_PER_CELL) -> ClimatologyLookup:
         cells: dict[tuple[str, str, str], tuple[float, float, int]] = {}
         if table is not None and not table.is_empty():
             for row in table.iter_rows(named=True):
@@ -200,7 +198,7 @@ class ClimatologyLookup:
         return cls(cells=cells, min_samples=int(min_samples))
 
     @classmethod
-    def load(cls, path: Path, *, min_samples: int = MIN_SAMPLES_PER_CELL) -> "ClimatologyLookup":
+    def load(cls, path: Path, *, min_samples: int = MIN_SAMPLES_PER_CELL) -> ClimatologyLookup:
         try:
             return cls.from_frame(pl.read_parquet(path), min_samples=min_samples)
         except Exception:
@@ -226,7 +224,7 @@ class ClimatologyLookup:
         mediana/MAD del propio tramo de profundidad (ambito ``profile``). El ambito usado se
         guarda fila a fila en el audit, para que un revisor sepa con que se comparo el dato.
         """
-        n = int(len(dbin))
+        n = len(dbin)
         med_out = np.full(n, np.nan, dtype=float)
         spread_out = np.full(n, np.nan, dtype=float)
         scopes: list[str] = ["profile"] * n

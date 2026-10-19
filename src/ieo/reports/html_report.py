@@ -3,7 +3,7 @@ from __future__ import annotations
 import html
 import json
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -51,7 +51,7 @@ def write_step_report(
                 "title": report.title,
                 "metrics": report.metrics,
                 "errors": report.errors,
-                "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+                "generated_at_utc": datetime.now(UTC).isoformat(),
             },
             ensure_ascii=False,
             indent=2,
@@ -99,7 +99,7 @@ def write_step_report(
   </style>
 </head>
 <body>
-  <p class="muted">Reporte generado: {datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}</p>
+  <p class="muted">Reporte generado: {datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")}</p>
   <h1>{html.escape(report.title)}</h1>
 
   <div class="box">

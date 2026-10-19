@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from secrets import token_hex
 
 
@@ -27,7 +27,7 @@ def new_run_id(*, prefix: str = "run") -> RunId:
         <prefix>-YYYYmmddTHHMMSSZ-<random>
     """
 
-    now = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    now = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     rnd = token_hex(4)
     return RunId(f"{prefix}-{now}-{rnd}")
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Iterable
 
 import pandas as pd
 import polars as pl
@@ -173,7 +173,7 @@ def normalize_ctd_columns(lf: pl.LazyFrame, *, schema: CTDCanonicalSchema) -> pl
             out = out.with_columns(pl.lit(None, dtype=pl.Float64).alias(schema.profundidad_m))
 
     if schema.fecha in out.collect_schema().names():
-        from ieo.validation.radial_contract import default_thresholds_from_env  # noqa: PLC0415
+        from ieo.validation.radial_contract import default_thresholds_from_env
 
         th = default_thresholds_from_env()
         fcol = pl.col(schema.fecha)

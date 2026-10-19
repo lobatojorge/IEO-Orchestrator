@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 from ieo.io.cnv_radial import (
     LOCALITY_ALIASES_ASTURIAN,
     _radial_from_cruise_explicit,

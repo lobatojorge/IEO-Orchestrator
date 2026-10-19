@@ -24,7 +24,7 @@ _SRC = (PROJECT_ROOT / "src").resolve()
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from ieo.cnv_preflight import (  # noqa: E402
+from ieo.cnv_preflight import (
     print_preflight_dialogue,
     run_cnv_preflight,
     write_preflight_json,

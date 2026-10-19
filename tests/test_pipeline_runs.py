@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 
 import pandas as pd
-
 import pipeline_runs as pr
 
 
@@ -48,7 +47,7 @@ def _set_mtime_recursive(root: Path, when: float) -> None:
     comparacion no distingue nada. Fijar las fechas a mano lo hace
     deterministico en cualquier sistema de ficheros.
     """
-    for path in sorted(root.rglob("*")) + [root]:
+    for path in [*sorted(root.rglob("*")), root]:
         os.utime(path, (when, when))
 
 

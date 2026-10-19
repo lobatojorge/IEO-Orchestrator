@@ -14,14 +14,13 @@ from pathlib import Path
 from typing import Any, Literal
 
 from ieo.cnv_layout import first_segment_under_cnv_root, is_non_year_shard_under_cnv
-from ieo.paths import cnv_dir, cnv_file_label_under_root
 from ieo.ingest_gate import evaluate_file
 from ieo.io.cnv_header import (
     parse_cnv_start_time_iso_from_path,
     parse_cnv_station_number_from_path,
 )
 from ieo.io.cnv_radial import classify_cnv_radial_detailed
-
+from ieo.paths import cnv_dir, cnv_file_label_under_root
 
 ScanMode = Literal["non_year_shards", "all"]
 
@@ -182,7 +181,7 @@ def run_cnv_preflight(
             )
 
     # Serializar contadores
-    for folder, blk in by_folder.items():
+    for _folder, blk in by_folder.items():
         blk["radial_id_counts"] = dict(sorted(blk["radial_id_counts"].items(), key=lambda x: (-x[1], x[0])))
         blk["gate_reason_counts"] = dict(
             sorted(blk["gate_reason_counts"].items(), key=lambda x: (-x[1], str(x[0])))[:12]

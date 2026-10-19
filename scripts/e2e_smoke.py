@@ -76,6 +76,7 @@ def simulate_viewer_contract(run_root: Path) -> None:
     import numpy as np
     import pandas as pd
     import polars as pl
+
     from ieo.validation.radial_contract import (
         ViolationSeverity,
         format_violations_markdown,
@@ -153,7 +154,7 @@ def simulate_viewer_contract(run_root: Path) -> None:
         if dft.empty:
             return float("nan")
         z, v = dft["z"].to_numpy(float), dft["v"].to_numpy(float)
-        if 5.0 < float(z[0]) or 5.0 > float(z[-1]):
+        if float(z[0]) > 5.0 or float(z[-1]) < 5.0:
             return float("nan")
         return float(np.interp(5.0, z, v))
 

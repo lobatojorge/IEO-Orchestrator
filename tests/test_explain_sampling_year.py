@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Explicacion del ano de muestreo en rutas .cnv."""
 
 from pathlib import Path

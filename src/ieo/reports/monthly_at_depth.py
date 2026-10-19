@@ -87,7 +87,7 @@ def monthly_value_at_depth(
         )
 
     per_cast = work.groupby(group_keys).apply(_row_per_cast, include_groups=False).reset_index(drop=True)
-    n_casts = int(len(per_cast))
+    n_casts = len(per_cast)
     n_valid = int(per_cast["valor_prof"].notna().sum())
     diag: dict[str, float | int] = {
         "n_casts": n_casts,

@@ -1,0 +1,85 @@
+# Configuracion de herramientas unicamente.
+#
+# El proyecto no se instala como paquete: `conftest.py` anade src/ y run/ al
+# sys.path. No hay seccion [project] a proposito, para no cambiar eso.
+
+[tool.ruff]
+target-version = "py311"   # version minima soportada (el entorno actual es 3.12)
+line-length = 110
+extend-exclude = [
+    ".pytest_tmp",
+    "outputs",
+    "data",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle: errores
+    "W",    # pycodestyle: avisos
+    "F",    # pyflakes: imports sin usar, nombres no definidos, f-strings vacias
+    "I",    # isort: orden de imports
+    "UP",   # pyupgrade: sintaxis anticuada
+    "B",    # flake8-bugbear: trampas reales (mutables por defecto, except amplio...)
+    "C4",   # comprehensions innecesarias
+    "SIM",  # simplificaciones legibles
+    "RUF",  # reglas propias de ruff
+]
+ignore = [
+    # Longitud de linea. Hay 289 lineas por encima de 100 caracteres y 119 por
+    # encima de 110 en el codigo heredado. Activarla hoy ahogaria el resto de
+    # las senales. Se deja desactivada DE FORMA EXPLICITA y documentada, no por
+    # descuido: el dia que se pase el formateador, se quita este ignore.
+    "E501",
+    # `except Exception` amplio. El pipeline lo usa a proposito en los bordes de
+    # E/S para que un fichero corrupto no tumbe la corrida entera; el motivo
+    # esta explicado en cada sitio donde aparece.
+    "BLE001",
+    # Caracteres unicode "ambiguos". El proyecto esta escrito en espanol con
+    # tipografia real: comillas angulares, rayas, espacios finos. Estas reglas
+    # estan pensadas para detectar homoglifos maliciosos en codigo ingles y aqui
+    # solo producen ruido sobre texto legitimo.
+    "RUF001",
+    "RUF002",
+    "RUF003",
+    # `class X(str, Enum)` en lugar de `StrEnum`. Cambiarlo altera como se
+    # formatea el enum dentro de una f-string ("error" en vez de
+    # "ViolationSeverity.ERROR"), y `ViolationSeverity` se usa en todo el
+    # contrato y en los informes. Es un cambio de comportamiento observable, no
+    # una modernizacion gratuita: se hara con su propio test, no de pasada.
+    "UP042",
+    # Imports no situados al principio del fichero. El patron deliberado del
+    # proyecto es el import diferido dentro de la funcion, para que importar
+    # `ieo` no arrastre streamlit, matplotlib ni sklearn. Donde aparece esta
+    # anotado con `# noqa: PLC0415`.
+    "E402",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Scripts exploratorios heredados con prefijo numerico: no son modulos
+# importables y no merecen el mismo rigor que el paquete.
+"src/00_data_scout.py" = ["ALL"]
+"src/02_analysis.py" = ["ALL"]
+# En los tests, los asserts son el objetivo y los nombres largos son
+# descriptivos a proposito.
+"tests/*" = ["B011"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["ieo"]
+
+[tool.pyright]
+# Sustituye a pyrightconfig.json, que apuntaba a un venv inexistente y por eso
+# nunca se habia ejecutado.
+pythonVersion = "3.11"
+include = ["src", "run", "scripts", "tests"]
+exclude = [
+    "**/__pycache__",
+    ".pytest_tmp",
+    "outputs",
+    "src/00_data_scout.py",
+    "src/02_analysis.py",
+]
+# `basic` y no `strict`: el objetivo es cazar errores reales, no anotar 15.000
+# lineas. Subir el nivel cuando el baseline este a cero.
+typeCheckingMode = "basic"
+reportMissingImports = true
+reportMissingTypeStubs = false

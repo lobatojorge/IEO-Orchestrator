@@ -192,7 +192,7 @@ class PipelineConsole:
             for reason, count in sorted(motivos.items(), key=lambda x: -x[1])[:3]:
                 short = reason if len(reason) <= 58 else reason[:55] + "..."
                 _emit(f"      [{count}] {short}")
-        
+
         rs_path = self.checkpoints_dir / "00_radial_skipped_detail.json"
         ru_path = self.checkpoints_dir / "00_radial_unknown_detail.json"
         if rs_path.is_file():

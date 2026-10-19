@@ -6,4 +6,7 @@
 # meses el fichero de produccion no las incluyera sin que nadie lo notara.
 gsw>=3.6
 pytest>=8.0
+ruff>=0.6
+pyright>=1.1.380
+pre-commit>=3.7
 pytest-cov>=4.0

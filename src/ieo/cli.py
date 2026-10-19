@@ -8,24 +8,26 @@ import shutil
 import sys
 import traceback
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ieo.io.excel_reader import ExcelReader
-from ieo.io.netcdf_reader import NetCDFReader
 from ieo.cnv_layout import non_year_shard_counts
 from ieo.cnv_preflight import run_cnv_preflight
-from ieo.paths import cnv_dir, cnv_file_label_under_root
-from ieo.io.cnv_radial import classify_cnv_radial, filter_paths_by_radial
-from ieo.pipeline_env import (
-    PIPELINE_RADIAL_ENV,
-    allowed_pipeline_radials_csv,
-    resolve_pipeline_scope,
-)
 from ieo.ingest_gate import evaluate_file
+from ieo.io.cnv_radial import classify_cnv_radial, filter_paths_by_radial
 from ieo.io.cnv_reader import CnvReader
-from ieo.radiales_catalog import RADIAL_ID_CUDILLERO
+from ieo.io.excel_reader import ExcelReader
+from ieo.io.netcdf_reader import NetCDFReader
+from ieo.observability.hitl import (
+    calibration_path as hitl_calibration_path,
+)
+from ieo.observability.hitl import (
+    extract_top_n_candidates,
+    load_threshold,
+    write_candidates_csv,
+)
+from ieo.paths import cnv_dir, cnv_file_label_under_root
 from ieo.pipeline_cache import (
     build_stem_to_source_key,
     entry_matches_file,
@@ -39,22 +41,22 @@ from ieo.pipeline_cache import (
     try_copy_cached_canonical,
     try_copy_cached_qc_triplet,
 )
-from ieo.pipeline_qc import resolve_qc_workers, run_qc_batch
-from ieo.reports.html_report import StepReport, write_step_report
+from ieo.pipeline_env import (
+    PIPELINE_RADIAL_ENV,
+    allowed_pipeline_radials_csv,
+    resolve_pipeline_scope,
+)
+from ieo.pipeline_qc import run_qc_batch
+from ieo.radial_labels import label_es
+from ieo.radiales_catalog import RADIAL_ID_CUDILLERO
 from ieo.reports.console_progress import ProgressBar
 from ieo.reports.console_run import PipelineConsole
-from ieo.reports.resumen_ultima import write_resumen_ultima_html
+from ieo.reports.html_report import StepReport, write_step_report
 from ieo.reports.logbook import write_logbook
-from ieo.radial_labels import label_es
+from ieo.reports.resumen_ultima import write_resumen_ultima_html
 from ieo.runtime.paths import RunPaths
 from ieo.runtime.provenance import build_provenance, write_provenance_json
 from ieo.runtime.run_id import RunId, new_run_id
-from ieo.observability.hitl import (
-    calibration_path as hitl_calibration_path,
-    load_threshold,
-    extract_top_n_candidates,
-    write_candidates_csv,
-)
 from ieo.transform.climatology import build_climatology, climatology_path, write_climatology
 from ieo.transform.pipeline import PipelineConfig, ReaderFactory, build_canonical_lazyframe, write_parquet
 
@@ -145,7 +147,7 @@ def _write_run_summary(
         "contract_errors": contract_errors,
         "n_anomalies": n_anomalies,
         "ingest": ingest or _ingest_stats_template(),
-        "generated_at_utc": datetime.now(tz=timezone.utc).isoformat(),
+        "generated_at_utc": datetime.now(tz=UTC).isoformat(),
     }
     if fatal_error:
         summary["fatal_error"] = fatal_error
@@ -439,7 +441,7 @@ def _run_pipeline_impl(
             "gate_reasons_global": pf.get("gate_reasons_global"),
         }
 
-    scope_radial, scope_warnings, scope_err = resolve_pipeline_scope()
+    scope_radial, _scope_warnings, scope_err = resolve_pipeline_scope()
     if scope_err:
         report = StepReport(
             step_id="00_env_invalid",
@@ -497,7 +499,7 @@ def _run_pipeline_impl(
         if not gate_candidates:
             report = StepReport(
                 step_id="00_radial_filter",
-                title=f"00 · Filtro radial (sin {lab})",
+                title=f"00 · Filtro radial (sin {label_es(scope_radial)})",
                 summary_lines=[
                     f"Se encontraron {len(candidates)} ficheros .cnv en data/cnv/, "
                     f"ninguno clasificado como radial «{scope_radial}».",
@@ -1120,7 +1122,7 @@ def run_calibrate_qc(*, project_root: Path, csv_path: Path) -> int:
     Flag 4. Es deliberado — arrancar sin umbral es mejor que arrancar con uno inventado — pero
     significa que mientras nadie etiquete, la Capa 3 solo sirve para ordenar sospechosos.
     """
-    from ieo.observability.hitl import (  # noqa: PLC0415
+    from ieo.observability.hitl import (
         LABEL_COLUMN,
         calibrate_from_csv,
         calibration_path,

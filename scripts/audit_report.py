@@ -21,7 +21,7 @@ import json
 import sys
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -234,7 +234,7 @@ def _build_file_funnel(latest: RunRecord) -> list[FunnelRow]:
     canon_reuse = _ingest_int(summary, "n_canonical_reutilizados")
     canon_new = _ingest_int(summary, "n_canonical_nuevos")
 
-    ing_m = _read_checkpoint_metrics(run_root, "01_ingestion")
+    _read_checkpoint_metrics(run_root, "01_ingestion")
     contract_m = _read_checkpoint_metrics(run_root, "01b_radial_contract")
     anom_m = _read_checkpoint_metrics(run_root, "02_anomalies")
 
@@ -294,7 +294,7 @@ def _build_file_funnel(latest: RunRecord) -> list[FunnelRow]:
             )
         )
 
-    evaluados = candidatos if candidatos > 0 else gate_ok + cuarentena
+    candidatos if candidatos > 0 else gate_ok + cuarentena
     rows.append(
         FunnelRow(
             "00 · Control previo (puerta)",
@@ -636,7 +636,7 @@ def _build_markdown(
     chart_run: RunRecord | None,
     chart_written: bool,
 ) -> str:
-    now = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    now = datetime.now(tz=UTC).strftime("%Y-%m-%d %H:%M UTC")
     lines: list[str] = [
         "# Informe de auditoría — última corrida — IEO-Orchestrator",
         "",

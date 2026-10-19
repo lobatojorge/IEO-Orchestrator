@@ -143,7 +143,7 @@ def build_cantabrico_radials_overview_map(
             else:
                 colors = ["#00BFFF" if rid == selected_radial_id else "#2b6cb0" for rid in rids]
                 text_colors = ["#1e3a5f"] * len(group)
-                hover = [f"<b>{lbl}</b><br>{n:,} perfiles .cnv con coordenadas" for lbl, n in zip(labels, counts)]
+                hover = [f"<b>{lbl}</b><br>{n:,} perfiles .cnv con coordenadas" for lbl, n in zip(labels, counts)]  # noqa: B905  # truncado tolerado: sin cobertura, no se verifica igualdad
                 custom = np.array(rids).reshape(-1, 1)
             fig.add_trace(
                 go.Scattermap(
@@ -152,8 +152,8 @@ def build_cantabrico_radials_overview_map(
                     mode="markers+text",
                     text=labels,
                     textposition="top center",
-                    textfont=dict(size=10 if muted_style else 11, color=text_colors[0], family="Arial, sans-serif"),
-                    marker=dict(size=sizes, color=colors, opacity=0.45 if muted_style else 0.92),
+                    textfont={"size": 10 if muted_style else 11, "color": text_colors[0], "family": "Arial, sans-serif"},
+                    marker={"size": sizes, "color": colors, "opacity": 0.45 if muted_style else 0.92},
                     customdata=custom,
                     hovertext=hover,
                     hovertemplate="%{hovertext}<extra></extra>",
@@ -165,12 +165,12 @@ def build_cantabrico_radials_overview_map(
         _add_city_trace(active, muted_style=False)
 
     fig.update_layout(
-        map=dict(
-            style="carto-positron",
-            center=dict(lat=center_lat, lon=center_lon),
-            zoom=zoom,
-        ),
-        margin=dict(l=0, r=0, t=0, b=0),
+        map={
+            "style": "carto-positron",
+            "center": {"lat": center_lat, "lon": center_lon},
+            "zoom": zoom,
+        },
+        margin={"l": 0, "r": 0, "t": 0, "b": 0},
         height=420,
         paper_bgcolor="#f8fafc",
         plot_bgcolor="#f8fafc",
@@ -207,7 +207,7 @@ def build_radial_transect_map_figure(
                 lat=[float(s["lat"]) for s in ordered],
                 lon=[float(s["lon"]) for s in ordered],
                 mode="lines",
-                line=dict(color="rgba(30,58,95,0.4)", width=2),
+                line={"color": "rgba(30,58,95,0.4)", "width": 2},
                 hoverinfo="skip",
                 showlegend=False,
             )
@@ -220,7 +220,7 @@ def build_radial_transect_map_figure(
         ids = [int(s["estacion"]) for s in stations]
         colors = [_DEPTH_COLORS[min(i - 1, len(_DEPTH_COLORS) - 1)] for i in ids]
         sizes_mapped = [22 + min(i, 8) for i in ids]
-        hover_texts = [f"<b>{s.get('nombre', f'Estación {i}')}</b>" for i, s in zip(ids, stations)]
+        hover_texts = [f"<b>{s.get('nombre', f'Estación {i}')}</b>" for i, s in zip(ids, stations)]  # noqa: B905  # truncado tolerado: sin cobertura, no se verifica igualdad
 
         fig.add_trace(
             go.Scattermap(
@@ -229,8 +229,8 @@ def build_radial_transect_map_figure(
                 mode="markers+text",
                 text=[str(i) for i in ids],
                 textposition="middle center",
-                textfont=dict(size=11, color="#ffffff", family="Arial, sans-serif"),
-                marker=dict(size=sizes_mapped, color=colors, symbol="circle", opacity=0.95),
+                textfont={"size": 11, "color": "#ffffff", "family": "Arial, sans-serif"},
+                marker={"size": sizes_mapped, "color": colors, "symbol": "circle", "opacity": 0.95},
                 customdata=np.array(ids).reshape(-1, 1),
                 hovertext=hover_texts,
                 hovertemplate="%{hovertext}<extra></extra>",
@@ -239,12 +239,12 @@ def build_radial_transect_map_figure(
         )
 
     fig.update_layout(
-        map=dict(
-            style="carto-positron",
-            center=dict(lat=center_lat, lon=center_lon),
-            zoom=zoom,
-        ),
-        margin=dict(l=0, r=0, t=0, b=0),
+        map={
+            "style": "carto-positron",
+            "center": {"lat": center_lat, "lon": center_lon},
+            "zoom": zoom,
+        },
+        margin={"l": 0, "r": 0, "t": 0, "b": 0},
         height=460,
         paper_bgcolor="#f8fafc",
         plot_bgcolor="#f8fafc",

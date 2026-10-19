@@ -21,20 +21,20 @@ _SRC = (PROJECT_ROOT / "src").resolve()
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from ieo.paths import cnv_dir  # noqa: E402
-from ieo.io.cnv_header import (  # noqa: E402
+from ieo.io.cnv_header import (
     explain_sampling_year,
     parse_cnv_station_number_from_path,
     parse_station_from_folder_name,
 )
-from ieo.io.cnv_radial import (  # noqa: E402
+from ieo.io.cnv_radial import (
     _radial_from_asturian_aliases,
     _radial_from_cruise_explicit,
-    classify_radial_by_position,
     classify_cnv_radial,
+    classify_radial_by_position,
     normalize_cruise_text,
     read_cnv_radial_hints,
 )
+from ieo.paths import cnv_dir
 
 OUT_AUDIT = PROJECT_ROOT / "outputs" / "temporal" / "station_acronym_audit.csv"
 OUT_CRUISE = PROJECT_ROOT / "outputs" / "temporal" / "cruise_unique_by_radial.csv"

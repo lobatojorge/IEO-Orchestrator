@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Monthly aggregation at fixed depth: deepest cast per month."""
 
 from __future__ import annotations
