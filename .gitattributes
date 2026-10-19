@@ -1,0 +1,20 @@
+# Normaliza finales de linea: en el repositorio siempre LF, en disco lo que
+# toque segun el sistema. Sin esto, trabajar desde Windows marca como
+# modificados ficheros que solo han cambiado de CRLF a LF, y los diffs dejan
+# de ser legibles.
+* text=auto eol=lf
+
+# Binarios: que git no intente normalizarlos ni diffearlos como texto.
+*.xlsx binary
+*.xls  binary
+*.xlsm binary
+*.docx binary
+*.pdf  binary
+*.png  binary
+*.jpg  binary
+*.parquet binary
+*.bin  binary
+
+# Los .cnv de SeaBird son texto, pero conviene fijarlo de forma explicita
+# porque son datos de entrada y cualquier reescritura silenciosa importaria.
+*.cnv text eol=lf
