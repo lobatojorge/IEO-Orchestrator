@@ -22,4 +22,3 @@ class NetCDFReader:
             "NetCDF aún no implementado. "
             "Fase 2: leer con xarray/netcdf4, mapear a esquema canónico, y devolver LazyFrame."
         )
-

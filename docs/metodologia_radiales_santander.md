@@ -4,7 +4,7 @@
 
 *(Pendiente de redacción por el equipo científico)*
 
-Esta radial forma parte del programa de seguimiento oceanográfico histórico del IEO (Radiales Cantábrico). 
+Esta radial forma parte del programa de seguimiento oceanográfico histórico del IEO (Radiales Cantábrico).
 
 ### Instrumental y Calibración
 - Los perfiles verticales se toman habitualmente con una roseta oceanográfica equipada con CTD SeaBird (SBE 19, SBE 25, o SBE 911).

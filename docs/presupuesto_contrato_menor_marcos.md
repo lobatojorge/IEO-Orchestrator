@@ -1,6 +1,6 @@
 # Propuesta - Contrato menor (<15.000 EUR) - Asistencia tecnica "Auditoria visual de datos CTD"
 
-Cliente: **Marcos (IP)**  
+Cliente: **Marcos (IP)**
 Objetivo: **reducir tiempo perdido** por el equipo en limpiar basura, ficheros corruptos y anomalias **antes** de modelar/publicar.
 
 ---
@@ -63,4 +63,3 @@ Un **panel visual** (tipo "cuadro de mando") que, tras arrastrar/copiar los fich
 - No incluye integraci�n con infra IEO/servidores corporativos (se puede cotizar aparte).
 - No incluye migracion masiva historica ni limpieza manual "uno a uno" de campanas.
 - No incluye soporte 24/7; si una ventana de acompanamiento acordada.
-

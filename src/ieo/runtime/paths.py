@@ -40,4 +40,3 @@ class RunPaths:
     def ensure(self) -> None:
         for p in (self.run_root, self.checkpoints_dir, self.data_dir, self.staging_dir):
             p.mkdir(parents=True, exist_ok=True)
-

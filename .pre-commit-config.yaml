@@ -1,0 +1,48 @@
+# Barreras deterministas antes de cada commit.
+#
+# Instalar una vez por copia de trabajo:
+#     pre-commit install
+#
+# Saltarlas puntualmente (solo con motivo): git commit --no-verify
+#
+# pyright no esta aqui a proposito: tiene 111 errores heredados y un gate rojo
+# desde el primer dia acaba desactivado. Corre en el CI en modo informativo.
+# Ver el baseline y el plan en pyproject.toml.
+
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.1
+    hooks:
+      # Primero el arreglo automatico, luego la comprobacion.
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+        # El formateador solo comprueba, no reescribe: reformatear 15.000
+        # lineas heredadas en un commit haria ilegible cualquier diff futuro.
+        # Se activara por carpetas, de forma deliberada.
+        stages: [manual]
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-added-large-files
+        args: [--maxkb=2048]
+      - id: check-merge-conflict
+      # Evita que un .cnv o un Parquet entre con finales de linea mezclados.
+      - id: mixed-line-ending
+        args: [--fix=lf]
+
+  - repo: local
+    hooks:
+      - id: pytest
+        name: suite completa de tests
+        entry: python -m pytest -q
+        language: system
+        pass_filenames: false
+        # La suite tarda unos 30 s. Es el precio de no poder commitear en rojo,
+        # que es justamente lo que pide el criterio.
+        stages: [pre-commit]

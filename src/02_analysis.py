@@ -171,7 +171,7 @@ class OceanForecaster:
     oceanográficas. Diseñada con el patrón Strategy para permitir la inyección
     de Foundation Models en el futuro.
     """
-    
+
     def __init__(self, horizon_months: int = FORECAST_HORIZON_YEARS * 12, alpha: float = CONFIDENCE_LEVEL):
         self.horizon: int = int(horizon_months)
         self.alpha: float = alpha
@@ -180,7 +180,7 @@ class OceanForecaster:
         self._fallback_mean: float = 0.0
         self._fallback_std: float = 0.0
         self._last_date: Optional[pd.Timestamp] = None
-        
+
     def _prepare_data(self, df: pd.DataFrame, target: str) -> pd.Series:
         """
         Prepara y asegura la continuidad temporal de la serie.
@@ -189,18 +189,18 @@ class OceanForecaster:
         # Rellenar huecos mensuales (malla estricta ya viene del binning)
         ts = ts.interpolate(method='linear')
         return ts
-        
+
     def fit(self, df: pd.DataFrame, target: str) -> None:
         """
         Entrena el modelo base (SARIMAX baseline).
-        
+
         [!] PUNTO DE ENCHUFE PARA FOUNDATION MODELS:
         Aquí es donde en el futuro se instanciaría el cliente de TimeGPT,
         o se cargarían los pesos pre-entrenados de PatchTST (HuggingFace)
         en lugar del SARIMAX clásico.
         """
         ts = self._prepare_data(df, target)
-        
+
         # Necesitamos un mínimo de datos para que ARIMA/SARIMAX converja
         if len(ts) < 3:
             logger.warning("Histórico demasiado corto para un modelado complejo. Usando fallback basal (Media Variante).")
@@ -211,13 +211,13 @@ class OceanForecaster:
             return
 
         try:
-            # Modelo Baseline: SARIMAX(1, 1, 1) sencillo. 
-            # En un entorno de producción, los parámetros (p,d,q) se optimizarían 
+            # Modelo Baseline: SARIMAX(1, 1, 1) sencillo.
+            # En un entorno de producción, los parámetros (p,d,q) se optimizarían
             # dinámicamente usando auto_arima.
             self.model = sm.tsa.statespace.SARIMAX(
-                ts, 
-                order=(1, 1, 1), 
-                enforce_stationarity=False, 
+                ts,
+                order=(1, 1, 1),
+                enforce_stationarity=False,
                 enforce_invertibility=False
             )
             self.results = self.model.fit(disp=False)
@@ -231,7 +231,7 @@ class OceanForecaster:
     def predict(self) -> pd.DataFrame:
         """
         Genera el pronóstico futuro con banda de confianza.
-        
+
         Returns:
             pd.DataFrame con columnas [fecha, target, target_lower, target_upper, tipo]
         """
@@ -239,14 +239,14 @@ class OceanForecaster:
             # Generar fechas futuras (meses)
             future_dates = pd.date_range(
                 start=self._last_date + pd.DateOffset(months=1),
-                periods=self.horizon, 
+                periods=self.horizon,
                 freq='MS'
             )
-            
+
             # Predicción simple: Media móvil amortiguada o flat + ruido
             yhat = [self._fallback_mean] * self.horizon
             margin_error = self._fallback_std * 1.96 # Aprox 95% CI
-            
+
             forecast_df = pd.DataFrame({
                 'fecha': future_dates,
                 'forecast_mean': yhat,
@@ -254,18 +254,18 @@ class OceanForecaster:
                 'forecast_upper': np.array(yhat) + margin_error
             })
             return forecast_df
-            
+
         # Predicción real usando Statsmodels
         pred = self.results.get_forecast(steps=self.horizon)
         pred_ci = pred.conf_int(alpha=self.alpha)
-        
+
         forecast_df = pd.DataFrame({
             'fecha': pred.predicted_mean.index,
             'forecast_mean': pred.predicted_mean.values,
             'forecast_lower': pred_ci.iloc[:, 0].values,
             'forecast_upper': pred_ci.iloc[:, 1].values
         })
-        
+
         return forecast_df
 
 def process_station_forecast(df_station: pd.DataFrame, station_name: str, target: str) -> pd.DataFrame:
@@ -286,10 +286,10 @@ def process_station_forecast(df_station: pd.DataFrame, station_name: str, target
             return pd.DataFrame()
 
     df_station = df_station.dropna(subset=["fecha"])
-    
+
     if df_station.empty:
         return pd.DataFrame()
-        
+
     # ----------------------------------------------------------
     # (A) BINNING MENSUAL + CLIMATOLOGÍA + ANOMALÍA
     # ----------------------------------------------------------
@@ -305,7 +305,7 @@ def process_station_forecast(df_station: pd.DataFrame, station_name: str, target
         .mean()
         .to_dict()
     )
-    
+
     # 2. Marcar datos históricos (mensual)
     # Nota: mantenemos `yhat` como nombre estándar de "valor observado/modelado"
     # para compatibilidad con consumidores existentes.
@@ -327,18 +327,18 @@ def process_station_forecast(df_station: pd.DataFrame, station_name: str, target
     # Anomalía desestacionalizada (centrada a media histórica)
     mu_ds = float(df_historical["temp_deseasonal_fourier"].mean(skipna=True))
     df_historical["anomalia_fourier"] = df_historical["temp_deseasonal_fourier"] - mu_ds
-    
+
     # 3. Modelado Predictivo
     forecaster = OceanForecaster()
-    
+
     # [FEATURE FLAG] En el futuro:
     # forecaster = DeepOceanForecaster(foundation_model="TimeGPT")
-    
+
     # 3. Modelado Predictivo (mensual): usa serie `yhat` (observada mensual) como target
     df_model = monthly[["fecha", target]].copy()
     forecaster.fit(df_model, target)
     df_future = forecaster.predict()
-    
+
     # 4. Formatear y alinear DataFrame del pronóstico
     df_future['estacion'] = station_name
     df_future.rename(columns={
@@ -567,21 +567,21 @@ def atac_holdout_bands_on_residuals(
 def main():
     current_script_path = Path(__file__).resolve()
     project_root = current_script_path.parent.parent
-    
+
     logger.info("Iniciando Previsión Operativa Oceánica (Time Series Forecasting)")
-    
+
     input_file = project_root / "data" / "processed" / "sireno_gijon_ctd_processed.csv"
     output_file = project_root / "data" / "processed" / "sireno_gijon_ctd_forecast.csv"
-    
+
     if not input_file.exists():
         logger.error(f"Archivo de entrada no encontrado: {input_file}")
         logger.error("Asegúrese de que el archivo de entrada procesado existe en data/checked/")
         return
-        
+
     df_processed = pd.read_csv(input_file)
-    
+
     # Validar que existe la variable o usar fallback paramétrico
-    target_var = TARGET_VARIABLE 
+    target_var = TARGET_VARIABLE
     if target_var not in df_processed.columns:
         # Fallback a la primera numérica disponible
         num_cols = df_processed.select_dtypes(include=np.number).columns.tolist()
@@ -598,27 +598,27 @@ def main():
         df_processed["estacion"] = "global"
         estaciones = ["global"]
     logger.info(f"Target detectado: '{target_var}'. Estaciones a procesar: {len(estaciones)}")
-    
+
     all_forecasts = []
-    
+
     # Modelar cada estación iterativamente
     for st in estaciones:
         logger.info(f"Entrenando modelo Baseline (Statsmodels) para estación: {st}...")
         df_st = df_processed[df_processed['estacion'] == st].copy()
         df_forecast_st = process_station_forecast(df_st, st, target_var)
-        
+
         if not df_forecast_st.empty:
             all_forecasts.append(df_forecast_st)
-            
+
     if not all_forecasts:
         logger.error("No se pudo generar ningún pronóstico válido debido a falta explícita de datos históricos.")
         return
-        
+
     df_final_results = pd.concat(all_forecasts, ignore_index=True)
-    
+
     # Guardar resultados
     df_final_results.to_csv(output_file, index=False)
-    
+
     # Resumen Ejecutivo
     print("\n" + "="*80)
     print(" RESUMEN OPERATIVO: PRONÓSTICO DE SERIES TEMPORALES (MODULO 02) ".center(80, "="))

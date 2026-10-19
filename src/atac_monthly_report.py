@@ -398,4 +398,3 @@ def build_atac_monthly_figure(
 
     meta = {**meta_m, **meta_a}
     return AtacMonthlyResult(fig=fig, footer_md=footer_md, pipe=pipe, meta=meta, gap_summary=gap_summary)
-

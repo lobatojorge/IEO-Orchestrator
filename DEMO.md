@@ -1,6 +1,6 @@
 # Demo — IEO Orchestrator (radiales Cantábrico)
 
-Reproducir la demo completa en 3 comandos.  
+Reproducir la demo completa en 3 comandos.
 Tiempo estimado: 2–5 minutos (depende del número de ficheros `.cnv`).
 
 ---

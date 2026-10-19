@@ -63,4 +63,3 @@ class ExcelReader:
             f"n_sheets={len(sheet_names)}",
         ]
         return ReadResult(lazyframe=lf, source=source, notes=notes)
-

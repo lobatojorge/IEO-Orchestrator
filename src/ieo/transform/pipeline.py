@@ -105,4 +105,3 @@ def dataset_metrics(lf: pl.LazyFrame) -> dict[str, Any]:
     # Nota: contar filas fuerza materialización parcial; en producción es aceptable en checkpoints.
     n_rows = lf.select(pl.len()).collect().item()
     return {"n_rows": int(n_rows), "n_cols": int(n_cols), "columns": schema.names()}
-

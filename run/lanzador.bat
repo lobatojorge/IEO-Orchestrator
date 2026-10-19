@@ -23,4 +23,3 @@ echo [3/3] Levantando el panel de Streamlit...
 streamlit run app.py
 
 pause
-

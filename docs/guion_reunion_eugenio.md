@@ -14,12 +14,12 @@ Los datos de campaña acaban en gráficas sin un **embudo de confianza común**:
 
 Mostrar diagrama en `docs/arquitectura_validacion_datos.md`:
 
-1. Ingesta a esquema canónico  
-2. Provenance por corrida  
-3. Contrato de datos (ERROR / WARNING)  
-4. Observabilidad (anomalías segregadas)  
-5. Análisis temporal con holdout (Marcos + ATAC)  
-6. Visor que explica calidad, no solo dibuja líneas  
+1. Ingesta a esquema canónico
+2. Provenance por corrida
+3. Contrato de datos (ERROR / WARNING)
+4. Observabilidad (anomalías segregadas)
+5. Análisis temporal con holdout (Marcos + ATAC)
+6. Visor que explica calidad, no solo dibuja líneas
 
 **Demo:** **Gijón** (E1GI–E4GI), temperatura y salinidad a 5 m; pipeline ingiere **todas** las radiales en `data/cnv/`. **TRL 4:** datos reales, reproducible con `python run/main.py` y `streamlit run run/app.py`.
 
@@ -39,8 +39,8 @@ El mismo patrón aplica a **series temporales de volcanes, sensores o campañas 
 
 ### 5. Siguiente paso (15 s)
 
-- **Conseguido:** demo reproducible + documentación TRL (O1–O3) y visor presentación Gijón.  
-- **Trimestre:** piloto en URL estable + ingesta `.cnv` si TI responde (TRL 5).  
+- **Conseguido:** demo reproducible + documentación TRL (O1–O3) y visor presentación Gijón.
+- **Trimestre:** piloto en URL estable + ingesta `.cnv` si TI responde (TRL 5).
 - **No prometemos:** todas las radiales en la misma pantalla de producto mañana, GX integrado de serie, portal IEO definitivo inmediato.
 
 ---
@@ -71,10 +71,10 @@ El mismo patrón aplica a **series temporales de volcanes, sensores o campañas 
 
 ## Demo en vivo (checklist)
 
-1. `cd` al repo · `pip install -r run/requirements.txt` (si hace falta).  
-2. `python run/main.py` (o mostrar corrida existente en `outputs/runs/`).  
-3. `streamlit run run/app.py` → embudo hero + datos Gijón (Parquet rápido si hay corrida) → pestañas Temperatura/Salinidad → **botones E1GI–E4GI** · mapas abajo como contexto.  
-4. Señalar: cifras de fuente/fechas cuando hay Parquet de pipeline, embudo narrado de pasos (sin jerga de herramientas), gráfica, FAQ si procede, aviso ámbar de contrato.  
+1. `cd` al repo · `pip install -r run/requirements.txt` (si hace falta).
+2. `python run/main.py` (o mostrar corrida existente en `outputs/runs/`).
+3. `streamlit run run/app.py` → embudo hero + datos Gijón (Parquet rápido si hay corrida) → pestañas Temperatura/Salinidad → **botones E1GI–E4GI** · mapas abajo como contexto.
+4. Señalar: cifras de fuente/fechas cuando hay Parquet de pipeline, embudo narrado de pasos (sin jerga de herramientas), gráfica, FAQ si procede, aviso ámbar de contrato.
 5. Mencionar: “no sustituye informe firmado”.
 
 Smoke automatizado: `python scripts/e2e_smoke.py --skip-pipeline` (si ya hay corrida).
@@ -83,22 +83,22 @@ Smoke automatizado: `python scripts/e2e_smoke.py --skip-pipeline` (si ya hay cor
 
 ## Preguntas que pueden surgir
 
-**¿Por qué no Great Expectations?**  
+**¿Por qué no Great Expectations?**
 Mismo rol conceptual; implementación a medida para reglas oceanográficas (perfiles, Δz, serie mensual). GX añadible si el IEO lo exige operativamente.
 
-**¿Se puede usar en Canarias / volcanes?**  
+**¿Se puede usar en Canarias / volcanes?**
 Sí a nivel de arquitectura: catálogo + contrato + pipeline + visor. Hay que definir esquema canónico y umbrales del dominio.
 
-**¿Está en la web del IEO?**  
+**¿Está en la web del IEO?**
 No aún; opciones en `integracion_web_ieo.md`; requiere TI (iframe, subdominio o HTML estático a largo plazo).
 
-**¿TRL?**  
+**¿TRL?**
 4 hoy; 5 con despliegue y operador no desarrollador.
 
 ---
 
 ## Qué llevar impreso o en pantalla
 
-1. Diagrama: `arquitectura_validacion_datos.md`  
-2. Tabla TRL: `posicionamiento_trl.md`  
+1. Diagrama: `arquitectura_validacion_datos.md`
+2. Tabla TRL: `posicionamiento_trl.md`
 3. URL o capturas del visor (tema oscuro, tarjetas pipeline visibles)

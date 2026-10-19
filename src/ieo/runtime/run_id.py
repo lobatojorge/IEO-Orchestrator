@@ -30,4 +30,3 @@ def new_run_id(*, prefix: str = "run") -> RunId:
     now = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     rnd = token_hex(4)
     return RunId(f"{prefix}-{now}-{rnd}")
-

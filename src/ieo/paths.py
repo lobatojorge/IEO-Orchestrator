@@ -58,4 +58,3 @@ def checked_dir(project_root: Path) -> Path:
 def default_radial_csv_path(project_root: Path) -> Path:
     """Ruta heredada del flujo CSV."""
     return (project_root / "data" / "checked" / "perfiles_all.csv").resolve()
-

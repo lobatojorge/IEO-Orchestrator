@@ -184,4 +184,3 @@ def normalize_ctd_columns(lf: pl.LazyFrame, *, schema: CTDCanonicalSchema) -> pl
             )
         )
     return out
-

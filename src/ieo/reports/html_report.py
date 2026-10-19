@@ -124,4 +124,3 @@ def write_step_report(
 
     html_path.write_text(html_doc, encoding="utf-8")
     return html_path, json_path
-

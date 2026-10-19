@@ -21,7 +21,7 @@ No requiere servidor ni segundo PC para el volumen actual (~3500 perfiles): el c
 
 ## 1. Lector CNV nativo
 
-**Estado:** implementado (versión inicial).  
+**Estado:** implementado (versión inicial).
 **Módulo:** `src/ieo/io/cnv_reader.py`
 
 El técnico vuelca ficheros `.cnv` (SeaBird) en `data/cnv/`. El pipeline los detecta
@@ -35,7 +35,7 @@ automáticamente y los procesa sin conversión manual previa.
   verificar presencia de temperatura, profundidad y fecha.
 - `provenance.json` registra el SHA256 del fichero `.cnv` original para trazabilidad.
 
-**Parche temporal (demo):**  
+**Parche temporal (demo):**
 `data/csv/` acepta ficheros `.csv` tabulares. `CnvReader` delega en `RadialCsvReader`
 cuando detecta la extensión `.csv`. Este parche se eliminará cuando el flujo CNV sea
 operativo en producción.
@@ -49,7 +49,7 @@ operativo en producción.
 
 ## 2. Flujo de agentes sobre CNV
 
-**Estado:** parcialmente implementado.  
+**Estado:** parcialmente implementado.
 **Flujo actual:**
 ```
 data/cnv/*.cnv  ──► ingest_gate ──► (OK) ──► pipeline → outputs/
@@ -66,19 +66,19 @@ data/csv/*.csv  ──► ingest_gate ──► (OK) ──► pipeline → outp
 
 ## 2.5. Transición a Euro-Argo y Landpicker
 
-**Estado:** Planeado (requiere datos de muestra).  
+**Estado:** Planeado (requiere datos de muestra).
 **Motivación:** El sistema actualmente está fuertemente acoplado a la lógica de **Radiales y perfiles fijos (SeaBird .cnv)**. Para integrar otros sistemas de observación, se usarán las mismas capas de arquitectura (Ingesta → Contrato → IF → Visor) pero con lógica de dominio segregada.
 
 **Retos identificados:**
 - **Euro-Argo (Drifters / NetCDF):** Son perfiladores a la deriva. No tienen un `radial_id` ni una estación fija, por lo que la agregación mensual y el contrato de saltos temporales (modelo Marcos) deberá adaptarse a análisis puramente espacial o cuadrículas, no a estaciones discretas.
-- **Landpicker (Amarres fijos):** Son boyas que recogen series temporales continuas (una o varias profundidades estáticas). Las reglas de contrato vertical (gradientes de profundidad o `_iter_monotonic_depth_segments`) generarían falsos positivos. 
+- **Landpicker (Amarres fijos):** Son boyas que recogen series temporales continuas (una o varias profundidades estáticas). Las reglas de contrato vertical (gradientes de profundidad o `_iter_monotonic_depth_segments`) generarían falsos positivos.
 - **Flujo de desarrollo propuesto:** Crear `src/ieo/domains/argo` y `src/ieo/domains/landpicker` encapsulando sus propios contratos (ej. `argo_contract.py`), lectores nativos (activando la base de `NetCDFReader` en `pipeline.py`) y lógica de validación, **sin alterar** el núcleo robusto de las Radiales.
 
 ---
 
 ## 3. TimeGPT / PatchTST / modelos profundos de series
 
-**Estado:** pendiente de requisito científico validado.  
+**Estado:** pendiente de requisito científico validado.
 **Motivación:** el bloque Marcos + ATAC actual usa descomposición mensual clásica +
 AR(1). Modelos como **TimeGPT** (Nixtla) o **PatchTST** (transformer para series)
 pueden capturar patrones no lineales y correlaciones cruzadas entre estaciones
@@ -105,7 +105,7 @@ extendido (últimos 24 meses) y comparación RMSE contra el baseline Marcos+AR(1
 
 ## 4. Migración del contrato a Great Expectations (GX)
 
-**Estado:** pendiente; solo si TI institucional lo requiere.  
+**Estado:** pendiente; solo si TI institucional lo requiere.
 **Motivación:** el contrato actual (`radial_contract.py`) es código Python propio
 con severidades ERROR/WARNING. Great Expectations ofrece suites declarativas,
 documentación HTML automática e integración con catálogos de datos.
@@ -120,7 +120,7 @@ para TRL 4-5.
 
 ## 5. Portal web IEO (sustitución de Streamlit)
 
-**Estado:** ver `docs/integracion_web_ieo.md`.  
+**Estado:** ver `docs/integracion_web_ieo.md`.
 **Motivación:** Streamlit es un demostrador ágil. Para integración en la web
 institucional del IEO, las funciones de gráficas están ya desacopladas del
 framework en `src/ieo/reports/figures_radiales.py` y pueden consumirse desde
@@ -144,6 +144,6 @@ el pipeline termina, usando el JSON como payload.
 
 ## 7. Orquestación programada
 
-**Estado:** pipeline lanzado manualmente.  
+**Estado:** pipeline lanzado manualmente.
 **Extensión prevista:** cron / Airflow / GitHub Actions scheduled para corridas
 periódicas automáticas cuando los datos CNV lleguen por FTP o carpeta compartida.

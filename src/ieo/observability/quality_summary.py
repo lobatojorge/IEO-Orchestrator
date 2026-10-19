@@ -114,4 +114,3 @@ def summarize_qc_flags(audit_log: pl.DataFrame) -> dict[str, Any]:
         out["threshold"] = float(thr[0]) if thr.len() else None
         out["threshold_source"] = "expert_labels" if thr.len() else "uncalibrated"
     return out
-
