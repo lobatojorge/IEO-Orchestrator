@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import time
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -38,15 +38,31 @@ def test_list_valid_run_roots_empty(tmp_path: Path) -> None:
     assert pr.list_valid_run_roots(root) == []
 
 
+def _set_mtime_recursive(root: Path, when: float) -> None:
+    """
+    Fija la fecha de modificacion de un arbol completo.
+
+    Estos tests comparaban frescura apoyandose en `time.sleep(0.05)`. En
+    sistemas de ficheros con granularidad de mtime gruesa (FAT y exFAT la
+    tienen de 2 s) las dos escrituras quedan con la misma marca y la
+    comparacion no distingue nada. Fijar las fechas a mano lo hace
+    deterministico en cualquier sistema de ficheros.
+    """
+    for path in sorted(root.rglob("*")) + [root]:
+        os.utime(path, (when, when))
+
+
 def test_latest_and_resolve_ui(tmp_path: Path) -> None:
     root = tmp_path / "proj"
     runs = root / "outputs" / "runs"
     runs.mkdir(parents=True)
     old = runs / "run_older"
     new = runs / "run_newer"
+    t0 = 1_700_000_000.0
     _write_valid_run(old)
-    time.sleep(0.05)
+    _set_mtime_recursive(old, t0)
     _write_valid_run(new)
+    _set_mtime_recursive(new, t0 + 60)
     valid = pr.list_valid_run_roots(root)
     assert [p.name for p in valid] == ["run_newer", "run_older"]
     assert pr.latest_valid_run_root(root) == new
@@ -77,10 +93,15 @@ def test_clean_parquet_cache_token_changes(tmp_path: Path) -> None:
     root = tmp_path / "proj"
     rr = root / "outputs" / "runs" / "run_tok"
     _write_valid_run(rr)
+    clean = rr / "data" / "perfiles_all.ctd_clean.parquet"
     t1 = pr.clean_parquet_cache_token(rr)
-    time.sleep(0.05)
-    df = pd.read_parquet(rr / "data" / "perfiles_all.ctd_clean.parquet")
-    df.to_parquet(rr / "data" / "perfiles_all.ctd_clean.parquet", index=False)
+
+    # Reescribir el Parquet debe cambiar el token para que el visor invalide
+    # su cache. Se fija la fecha a mano en lugar de esperar al reloj.
+    df = pd.read_parquet(clean)
+    df.to_parquet(clean, index=False)
+    os.utime(clean, (1_700_000_100.0, 1_700_000_100.0))
+
     t2 = pr.clean_parquet_cache_token(rr)
     assert t1 != t2
 

@@ -182,9 +182,26 @@ def test_profile_missing_column_returns_error() -> None:
 
 
 def test_monthly_ok_returns_empty() -> None:
+    """
+    Una serie mensual sana y suficientemente larga no debe producir violaciones.
+
+    Son necesarios al menos `min_years_for_trend` (5) años: con menos, el contrato avisa con
+    `series_too_short_for_trend`, y es correcto que lo haga. El fixture usaba 12 meses, de modo
+    que el test exigía lista vacía a una serie que el contrato considera —con razón— demasiado
+    corta para juzgar su tendencia. Ver `test_monthly_short_series_warns_about_trend`.
+    """
+    df = _monthly_df(n_months=72)
+    viols = validate_monthly_radial_series(df, col_fecha="fecha", col_val="valor_prof", col_estacion="estacion")
+    assert viols == [], f"serie sana de 6 años no debería tener violaciones: {viols}"
+
+
+def test_monthly_short_series_warns_about_trend() -> None:
+    """Con menos de 5 años el contrato avisa, pero no da error: el dato no es malo."""
     df = _monthly_df(n_months=12)
     viols = validate_monthly_radial_series(df, col_fecha="fecha", col_val="valor_prof", col_estacion="estacion")
-    assert viols == []
+    codes = [v.code for v in viols]
+    assert codes == ["series_too_short_for_trend"]
+    assert all(v.severity == ViolationSeverity.WARNING for v in viols)
 
 
 def test_monthly_spike_error() -> None:
