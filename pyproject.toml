@@ -100,4 +100,4 @@ reportMissingTypeStubs = false
 #
 # Siguiente paso, cuando toque: instalar pandas-stubs, bajar el baseline a cero
 # empezando por src/ieo, y entonces promoverlo a bloqueante.
-# Concentracion actual del resto: maintenance_scripts/e2e_smoke.py (62) y run/app.py (21).
+# Concentracion actual del resto: run/app.py (21).

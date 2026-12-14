@@ -15,8 +15,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from ieo.pipelines.env import PIPELINE_RADIAL_ENV
 from ieo.catalog.labels import label_es
+from ieo.pipelines.env import PIPELINE_RADIAL_ENV
 
 _WIDTH = 72
 

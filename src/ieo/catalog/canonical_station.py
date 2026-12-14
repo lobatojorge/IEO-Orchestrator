@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from ieo.io_handlers.cnv_header import parse_station_from_folder_name
 from ieo.catalog.radials import RADIAL_ID_CUDILLERO, RADIAL_ID_GIJON, RADIAL_STATION_CODES, identify_radial
+from ieo.io_handlers.cnv_header import parse_station_from_folder_name
 
 CANONICAL_STATION_COL = "estacion_canonica"
 

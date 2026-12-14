@@ -6,8 +6,8 @@ from typing import Any
 
 import polars as pl
 
-from ieo.io_handlers.base import DatasetReader, ReadResult, reader_for_path
 from ieo.execution.run_paths import RunPaths
+from ieo.io_handlers.base import DatasetReader, ReadResult, reader_for_path
 from ieo.pipelines.canonical_schema import CTDCanonicalSchema, normalize_ctd_columns
 
 

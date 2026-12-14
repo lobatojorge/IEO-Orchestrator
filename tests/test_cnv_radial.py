@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ieo.catalog.radials import RADIAL_ID_CORUNA, RADIAL_ID_CUDILLERO, RADIAL_ID_GIJON, RADIAL_ID_SANTANDER
 from ieo.io_handlers.cnv_radial import (
     classify_cnv_radial,
     classify_cnv_radial_detailed,
@@ -11,7 +12,6 @@ from ieo.io_handlers.cnv_radial import (
     is_rcan_campaign,
     read_cnv_radial_hints,
 )
-from ieo.catalog.radials import RADIAL_ID_CORUNA, RADIAL_ID_CUDILLERO, RADIAL_ID_GIJON, RADIAL_ID_SANTANDER
 
 
 def _write_cnv(tmp_path: Path, name: str, header_lines: list[str], data_line: str = "1.0 2.0 3.0 0\n") -> Path:

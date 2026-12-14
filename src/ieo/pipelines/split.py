@@ -45,7 +45,7 @@ def campaign_of(path: Path) -> str:
 
 def _n_train_campaigns(n_campaigns: int, train_fraction: float) -> int:
     """Campanas de train: el redondeo de la fraccion, dejando siempre >= 1 a cada lado."""
-    n = int(math.floor(train_fraction * n_campaigns + 0.5))
+    n = math.floor(train_fraction * n_campaigns + 0.5)
     return max(1, min(n_campaigns - 1, n))
 
 

@@ -59,14 +59,15 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          # El lockfile esta congelado con Python 3.12 (numpy/scipy/scikit-learn >=3.12).
+          python-version: "3.12"
           cache: pip
 
       - name: Auditoria de vulnerabilidades conocidas
         run: |
           python -m pip install --upgrade pip pip-audit
-          # Audita el lock, que es el conjunto exacto que se despliega.
-          python -m pip_audit -r run/requirements.lock.txt --strict
+          # Audita directamente las versiones exactas fijadas en el lockfile completo.
+          python -m pip_audit -r run/requirements.lock.txt --no-deps --disable-pip --strict
 
       - name: bandit (informativo)
         continue-on-error: true

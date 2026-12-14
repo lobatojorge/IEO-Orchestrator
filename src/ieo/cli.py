@@ -13,11 +13,20 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ieo.catalog.labels import label_es
+from ieo.catalog.radials import RADIAL_ID_CUDILLERO
+from ieo.execution.data_paths import cnv_dir, cnv_file_label_under_root
+from ieo.execution.provenance import build_provenance, write_provenance_json
+from ieo.execution.run_id import RunId, new_run_id
+from ieo.execution.run_paths import RunPaths
 from ieo.io_handlers.cnv_layout import non_year_shard_counts
-from ieo.validators.cnv_preflight import run_cnv_preflight
-from ieo.validators.ingest_gate import evaluate_file
 from ieo.io_handlers.cnv_radial import classify_cnv_radial, filter_paths_by_radial
 from ieo.io_handlers.cnv_reader import CnvReader
+from ieo.monitoring.anomaly import (
+    IsolationForestConfig,
+    fit_isolation_forest_bundle,
+    iforest_bundle_path,
+)
 from ieo.monitoring.hitl import (
     calibration_path as hitl_calibration_path,
 )
@@ -26,7 +35,6 @@ from ieo.monitoring.hitl import (
     load_threshold,
     write_candidates_csv,
 )
-from ieo.execution.data_paths import cnv_dir, cnv_file_label_under_root
 from ieo.pipelines.cache import (
     build_stem_to_source_key,
     entry_matches_file,
@@ -40,35 +48,27 @@ from ieo.pipelines.cache import (
     try_copy_cached_canonical,
     try_copy_cached_qc_triplet,
 )
-from ieo.pipelines.env import (
-    PIPELINE_RADIAL_ENV,
-    allowed_pipeline_radials_csv,
-    resolve_pipeline_scope,
-)
-from ieo.pipelines.qc import run_qc_batch
-from ieo.catalog.labels import label_es
-from ieo.catalog.radials import RADIAL_ID_CUDILLERO
-from ieo.reports.console_progress import ProgressBar
-from ieo.reports.console_run import PipelineConsole
-from ieo.reports.html_report import StepReport, write_step_report
-from ieo.reports.logbook import write_logbook
-from ieo.reports.resumen_ultima import write_resumen_ultima_html
-from ieo.execution.run_paths import RunPaths
-from ieo.execution.provenance import build_provenance, write_provenance_json
-from ieo.execution.run_id import RunId, new_run_id
 from ieo.pipelines.climatology import (
     ClimatologyLookup,
     build_climatology,
     climatology_path,
     write_climatology,
 )
-from ieo.pipelines.split import split_canonical_paths_chronological
-from ieo.monitoring.anomaly import (
-    IsolationForestConfig,
-    fit_isolation_forest_bundle,
-    iforest_bundle_path,
+from ieo.pipelines.env import (
+    PIPELINE_RADIAL_ENV,
+    allowed_pipeline_radials_csv,
+    resolve_pipeline_scope,
 )
+from ieo.pipelines.qc import run_qc_batch
+from ieo.pipelines.split import split_canonical_paths_chronological
 from ieo.pipelines.transform import PipelineConfig, ReaderFactory, build_canonical_lazyframe, write_parquet
+from ieo.reports.console_progress import ProgressBar
+from ieo.reports.console_run import PipelineConsole
+from ieo.reports.html_report import StepReport, write_step_report
+from ieo.reports.logbook import write_logbook
+from ieo.reports.resumen_ultima import write_resumen_ultima_html
+from ieo.validators.cnv_preflight import run_cnv_preflight
+from ieo.validators.ingest_gate import evaluate_file
 
 
 def _ingest_stats_template() -> dict[str, Any]:

@@ -235,7 +235,7 @@ def test_signed_residuals_and_qartod_spike() -> None:
 def test_bundle_offset_and_ranking_invariance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from sklearn.ensemble import IsolationForest
 
-    _paths, train, test, _m, _table, lookup, bundle = _train_world(tmp_path, perturb_test=True)
+    _paths, _train, test, _m, _table, lookup, bundle = _train_world(tmp_path, perturb_test=True)
     assert bundle.models, "el bundle debe tener al menos un modelo"
     for key, stratum in bundle.models.items():
         assert stratum.model.offset_ == -0.5, key
@@ -294,7 +294,8 @@ def test_eval_iforest_generates_all_artifacts_without_leakage(tmp_path: Path) ->
     import json
 
     from ieo.cli import _write_split_manifest
-    from ieo.monitoring.eval_iforest import CATEGORY_COLUMN, main as eval_main
+    from ieo.monitoring.eval_iforest import CATEGORY_COLUMN
+    from ieo.monitoring.eval_iforest import main as eval_main
     from ieo.pipelines.climatology import write_climatology
 
     proj = tmp_path / "proj"

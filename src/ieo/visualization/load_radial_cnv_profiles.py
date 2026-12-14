@@ -13,6 +13,7 @@ from pathlib import Path
 import pandas as pd
 import polars as pl
 
+from ieo.execution.data_paths import cnv_dir
 from ieo.io_handlers.cnv_header import (
     parse_cnv_column_names_from_path,
     parse_cnv_station_number_from_path,
@@ -21,7 +22,6 @@ from ieo.io_handlers.cnv_header import (
 )
 from ieo.io_handlers.cnv_radial import classify_cnv_radial, filter_paths_by_radial
 from ieo.io_handlers.cnv_reader import CnvReader
-from ieo.execution.data_paths import cnv_dir
 from ieo.pipelines.canonical_schema import (
     CTDCanonicalSchema,
     ensure_profundidad_m_pandas,

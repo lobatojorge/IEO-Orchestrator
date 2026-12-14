@@ -61,8 +61,8 @@ from pipeline_runs import (
     resolve_run_root_for_ui,
 )
 
-from ieo.io_handlers.cnv_layout import cnv_data_tree_fingerprint
 from ieo.execution.data_paths import cnv_dir
+from ieo.io_handlers.cnv_layout import cnv_data_tree_fingerprint
 from ieo.reports.figures_radiales import (
     build_radial_transect_map_figure,
     parse_radial_station_coords_from_methodology,
@@ -575,8 +575,8 @@ def _render_investigator_highlights(
         and station_id is not None
         and radial_id is not None
     ):
-        from ieo.execution.data_paths import cnv_dir
         from ieo.catalog.radials import filter_dataframe_to_radial
+        from ieo.execution.data_paths import cnv_dir
 
         _cnv_root = cnv_dir(PROJECT_ROOT)
         df_anom_radial, _ = filter_dataframe_to_radial(
@@ -755,9 +755,9 @@ def _load_radial_viewer_frame(
     """Carga Parquet de la corrida (`outputs/runs/`) si existe, filtrando por radial; si no, `.cnv`."""
     import time
 
-    from ieo.execution.data_paths import cnv_dir
     from ieo.catalog.canonical_station import apply_canonical_station_column
     from ieo.catalog.radials import filter_dataframe_to_radial
+    from ieo.execution.data_paths import cnv_dir
     from ieo.pipelines.canonical_schema import resolve_depth_source_column
 
     _t_load = time.perf_counter()

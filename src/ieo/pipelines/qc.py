@@ -22,7 +22,6 @@ from functools import lru_cache
 from pathlib import Path
 
 from ieo.monitoring.anomaly import (
-    IsolationForestConfig,
     TrainedIsolationForestBundle,
     detect_anomalies_isolation_forest,
 )

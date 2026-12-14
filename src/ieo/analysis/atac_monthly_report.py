@@ -34,8 +34,8 @@ class AtacMonthlyResult:
     gap_summary: str  # frase compacta de huecos (vacía si no hay ninguno significativo)
 
 
-def _load_analysis_module(project_root: Path) -> Any:  # noqa: ARG001
-    from ieo.analysis import marcos_model  # noqa: PLC0415
+def _load_analysis_module(project_root: Path) -> Any:
+    from ieo.analysis import marcos_model
 
     return marcos_model
 

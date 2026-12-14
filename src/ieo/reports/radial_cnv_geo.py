@@ -11,9 +11,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from statistics import median
 
-from ieo.io_handlers.cnv_header import parse_cnv_station_number_from_path, parse_station_from_folder_name
-from ieo.io_handlers.cnv_radial import classify_cnv_radial, read_cnv_radial_hints
-from ieo.execution.data_paths import cnv_dir
 from ieo.catalog.canonical_station import resolve_canonical_station, station_display_name
 from ieo.catalog.radials import (
     RADIAL_ID_CORUNA,
@@ -21,6 +18,9 @@ from ieo.catalog.radials import (
     RADIAL_ID_GIJON,
     RADIAL_ID_SANTANDER,
 )
+from ieo.execution.data_paths import cnv_dir
+from ieo.io_handlers.cnv_header import parse_cnv_station_number_from_path, parse_station_from_folder_name
+from ieo.io_handlers.cnv_radial import classify_cnv_radial, read_cnv_radial_hints
 
 # Radiales visibles en el hub del visor (Cantábrico).
 VIEWER_RADIAL_IDS: tuple[str, ...] = (
