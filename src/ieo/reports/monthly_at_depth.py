@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from ieo.validation.radial_contract import filter_sampling_dates_pandas
+from ieo.validators.radial_contract import filter_sampling_dates_pandas
 
 
 def monthly_value_at_depth(

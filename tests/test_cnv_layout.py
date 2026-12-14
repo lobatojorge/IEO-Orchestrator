@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ieo.cnv_layout import (
+from ieo.io_handlers.cnv_layout import (
     cnv_data_tree_fingerprint,
     first_segment_under_cnv_root,
     is_non_year_shard_under_cnv,

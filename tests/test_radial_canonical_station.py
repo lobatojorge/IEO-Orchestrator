@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from ieo.radial_canonical_station import (
+from ieo.catalog.canonical_station import (
     apply_canonical_station_column,
     resolve_canonical_station,
 )

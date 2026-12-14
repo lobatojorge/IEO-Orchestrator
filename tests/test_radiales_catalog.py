@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ieo.radiales_catalog import (
+from ieo.catalog.radials import (
     RADIAL_ID_CUDILLERO,
     RADIAL_ID_GIJON,
     RADIAL_ID_SANTANDER,

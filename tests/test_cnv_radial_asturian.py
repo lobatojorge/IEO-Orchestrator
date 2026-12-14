@@ -1,4 +1,4 @@
-from ieo.io.cnv_radial import (
+from ieo.io_handlers.cnv_radial import (
     LOCALITY_ALIASES_ASTURIAN,
     _radial_from_cruise_explicit,
     normalize_cruise_text,

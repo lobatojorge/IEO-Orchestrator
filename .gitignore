@@ -21,6 +21,8 @@ data/cnv/*
 data/checked/*
 data/csv/*
 data/quarantine/*
+data/climatology/
+data/qc_calibration/
 !data/cnv/.gitkeep
 !data/quarantine/.gitkeep
 

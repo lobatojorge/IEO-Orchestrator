@@ -6,7 +6,7 @@ from pathlib import Path
 
 import polars as pl
 
-from ieo.pipeline_cache import (
+from ieo.pipelines.cache import (
     artifact_slug,
     entry_matches_file,
     load_manifest,
@@ -68,7 +68,7 @@ def test_copy_cached_qc_triplet(tmp_path: Path) -> None:
     manifest = load_manifest(project)
     key = "x/y.cnv"
     slug = artifact_slug(key, "y")
-    from ieo.pipeline_cache import _kind_paths, cache_root
+    from ieo.pipelines.cache import _kind_paths, cache_root
 
     cache = cache_root(project)
     for kind in ("clean", "anomalies", "audit"):

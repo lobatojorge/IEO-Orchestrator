@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ieo.observability.qc_flags import (
+from ieo.monitoring.qc_flags import (
     FLAG_BAD,
     FLAG_GOOD,
     FLAG_MISSING,

@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ieo.io.cnv_header import (
+from ieo.io_handlers.cnv_header import (
     parse_cnv_start_time_iso_from_path,
     parse_station_from_folder_name,
     reconcile_start_time_year,
     year_from_filename_stem,
     year_from_path_segments,
 )
-from ieo.io.cnv_reader import CnvReader
+from ieo.io_handlers.cnv_reader import CnvReader
 
 
 def test_year_from_path_segments() -> None:

@@ -24,10 +24,6 @@ scikit-learn>=1.3,<2.0
 scipy>=1.10
 statsmodels>=0.14
 
-# --- Lectura de Excel ------------------------------------------------------
-# io/excel_reader.py; cli.py registra su version en provenance.json.
-python-calamine>=0.2
-
 # --- Visor e informes ------------------------------------------------------
 streamlit>=1.30
 plotly>=5.0
@@ -38,7 +34,7 @@ Markdown>=3.4
 # No las necesita el pipeline (`python run/main.py`) ni el visor: son imports
 # diferidos dentro de funciones de scripts de analisis. Se mantienen aqui
 # porque son herramientas del proyecto que se usan a mano.
-#   matplotlib -> scripts/audit_report.py
-#   PyYAML     -> src/00_data_scout.py (lee docs/data_dictionary.yaml)
+#   matplotlib -> maintenance_scripts/audit_report.py
+#   PyYAML     -> maintenance_scripts/data_scout.py (lee docs/data_dictionary.yaml)
 matplotlib>=3.7
 PyYAML>=6.0

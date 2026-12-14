@@ -13,7 +13,7 @@ from typing import Any
 
 import pandas as pd
 
-from ieo.validation.radial_contract import filter_sampling_dates_pandas
+from ieo.validators.radial_contract import filter_sampling_dates_pandas
 
 CLEAN_PARQUET_REL = Path("data") / "perfiles_all.ctd_clean.parquet"
 ANOM_PARQUET_REL = Path("data") / "perfiles_all.ctd_anomalies.parquet"

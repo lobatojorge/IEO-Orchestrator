@@ -2,25 +2,14 @@
 
 from __future__ import annotations
 
-import importlib.util
-import sys
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 
 
 def _load_analysis():
-    key = "ieo_02_analysis_bands_test"
-    if key in sys.modules:
-        return sys.modules[key]
-    path = Path(__file__).resolve().parents[1] / "src" / "02_analysis.py"
-    spec = importlib.util.spec_from_file_location(key, path)
-    mod = importlib.util.module_from_spec(spec)
-    assert spec and spec.loader
-    spec.loader.exec_module(mod)
-    sys.modules[key] = mod
-    return mod
+    from ieo.analysis import marcos_model
+
+    return marcos_model
 
 
 def test_holdout_bands_constant_width() -> None:

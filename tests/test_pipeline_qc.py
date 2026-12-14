@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from ieo.pipeline_qc import effective_n_estimators, qc_outputs_up_to_date
+from ieo.pipelines.qc import effective_n_estimators, qc_outputs_up_to_date
 
 
 def test_effective_n_estimators_scales_down() -> None:

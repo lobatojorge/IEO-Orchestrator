@@ -27,7 +27,7 @@ def main() -> None:
         sys.path.insert(0, str(src_dir))
 
     try:
-        from ieo.observability.session_audit import append_public_run_journal_entry
+        from ieo.monitoring.session_audit import append_public_run_journal_entry
 
         append_public_run_journal_entry(
             PROJECT_ROOT,

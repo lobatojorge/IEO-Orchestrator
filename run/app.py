@@ -61,8 +61,8 @@ from pipeline_runs import (
     resolve_run_root_for_ui,
 )
 
-from ieo.cnv_layout import cnv_data_tree_fingerprint
-from ieo.paths import cnv_dir
+from ieo.io_handlers.cnv_layout import cnv_data_tree_fingerprint
+from ieo.execution.data_paths import cnv_dir
 from ieo.reports.figures_radiales import (
     build_radial_transect_map_figure,
     parse_radial_station_coords_from_methodology,
@@ -419,7 +419,7 @@ def _cnv_index_cache_token(project_root: Path) -> str:
 @st.cache_data(show_spinner="Cargando perfiles .cnv de la radial…", ttl=3600)
 def _cached_radial_cnv_dataframe(project_root_str: str, radial_id: str, cache_token: str) -> tuple[pd.DataFrame, dict]:
     _ = cache_token
-    from ieo.viz.load_radial_cnv_profiles import load_radial_profiles_pandas, max_files_from_env
+    from ieo.visualization.load_radial_cnv_profiles import load_radial_profiles_pandas, max_files_from_env
 
     df, stats = load_radial_profiles_pandas(
         Path(project_root_str),
@@ -575,8 +575,8 @@ def _render_investigator_highlights(
         and station_id is not None
         and radial_id is not None
     ):
-        from ieo.paths import cnv_dir
-        from ieo.radiales_catalog import filter_dataframe_to_radial
+        from ieo.execution.data_paths import cnv_dir
+        from ieo.catalog.radials import filter_dataframe_to_radial
 
         _cnv_root = cnv_dir(PROJECT_ROOT)
         df_anom_radial, _ = filter_dataframe_to_radial(
@@ -755,10 +755,10 @@ def _load_radial_viewer_frame(
     """Carga Parquet de la corrida (`outputs/runs/`) si existe, filtrando por radial; si no, `.cnv`."""
     import time
 
-    from ieo.paths import cnv_dir
-    from ieo.radial_canonical_station import apply_canonical_station_column
-    from ieo.radiales_catalog import filter_dataframe_to_radial
-    from ieo.transform.canonical_schema import resolve_depth_source_column
+    from ieo.execution.data_paths import cnv_dir
+    from ieo.catalog.canonical_station import apply_canonical_station_column
+    from ieo.catalog.radials import filter_dataframe_to_radial
+    from ieo.pipelines.canonical_schema import resolve_depth_source_column
 
     _t_load = time.perf_counter()
     pipe: PipelineViewerLoadResult | None = None
@@ -852,11 +852,11 @@ def render_radiales_explorer() -> None:
 
     _rc = _load_radial_contract_mod()
     _bootstrap_ieo_repo_path()
-    from ieo.radial_canonical_station import (
+    from ieo.catalog.canonical_station import (
         canonical_station_options,
         station_display_name,
     )
-    from ieo.radiales_catalog import (
+    from ieo.catalog.radials import (
         RADIAL_ID_CUDILLERO,
         RADIAL_ID_GIJON,
         RADIAL_STATION_CODES,
@@ -893,7 +893,7 @@ def render_radiales_explorer() -> None:
         st.stop()
 
     radial_label = city_labels[radial_id]
-    from ieo.paths import cnv_dir
+    from ieo.execution.data_paths import cnv_dir
 
     _cnv_root = cnv_dir(PROJECT_ROOT)
 
@@ -957,7 +957,7 @@ def render_radiales_explorer() -> None:
     if df_c is None or df_c.empty:
         n_on_disk = cnv_stats.get("n_radial_clasificados")
         if n_on_disk is None and _cnv_root.is_dir():
-            from ieo.io.cnv_radial import filter_paths_by_radial
+            from ieo.io_handlers.cnv_radial import filter_paths_by_radial
 
             _all = sorted(_cnv_root.rglob("*.cnv"))
             _paths, _, _ = filter_paths_by_radial(_all, radial_id, cnv_root=_cnv_root)
@@ -1243,7 +1243,7 @@ font-family:'JetBrains Mono',monospace;">Fuente <strong style="color:#E2EAF4;">{
         try:
             import importlib
 
-            import atac_monthly_report as _atac_mod
+            from ieo.analysis import atac_monthly_report as _atac_mod
             importlib.reload(_atac_mod)
             build_atac_monthly_figure = _atac_mod.build_atac_monthly_figure
 
@@ -1522,7 +1522,7 @@ def main() -> None:
         st.session_state["_public_run_journal_written"] = True
         try:
             _bootstrap_ieo_repo_path()
-            from ieo.observability.session_audit import append_public_run_journal_entry
+            from ieo.monitoring.session_audit import append_public_run_journal_entry
 
             append_public_run_journal_entry(PROJECT_ROOT, kind="streamlit_dashboard_boot")
         except Exception:

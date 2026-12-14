@@ -8,7 +8,7 @@ from pathlib import Path
 import polars as pl
 
 from ieo.cli import build_parser, run_calibrate_qc
-from ieo.observability.hitl import LABEL_COLUMN, calibration_path, load_threshold
+from ieo.monitoring.hitl import LABEL_COLUMN, calibration_path, load_threshold
 
 
 def _labelled_csv(path: Path, *, both_classes: bool = True) -> Path:

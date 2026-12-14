@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from ieo.validation.physical_gates import (
+from ieo.validators.physical_gates import (
     check_density_inversion,
     check_gross_range,
     check_missing,
@@ -14,7 +14,7 @@ from ieo.validation.physical_gates import (
     reference_coords_for_radial,
     run_physical_gates,
 )
-from ieo.validation.radial_contract import RadialContractThresholds
+from ieo.validators.radial_contract import RadialContractThresholds
 
 TH = RadialContractThresholds()
 

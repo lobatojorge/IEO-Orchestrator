@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ieo.io.cnv_reader import CnvReader
-from ieo.transform.canonical_schema import (
+from ieo.io_handlers.cnv_reader import CnvReader
+from ieo.pipelines.canonical_schema import (
     CTDCanonicalSchema,
     ensure_profundidad_m_pandas,
     normalize_ctd_columns,

@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
-from ieo.observability.hitl import (
+from ieo.monitoring.hitl import (
     LABEL_COLUMN,
     calibrate_decision_threshold,
     calibrate_from_csv,

@@ -1,263 +1,250 @@
-# IEO Orchestrator — Radiales Cantábrico (pipeline + visor)
+# IEO-Orchestrator
 
 [![CI](https://github.com/lobatojorge/IEO-Orchestrator/actions/workflows/ci.yml/badge.svg)](https://github.com/lobatojorge/IEO-Orchestrator/actions/workflows/ci.yml)
 
-## Qué es esto
+**Programa Radiales, IEO-CSIC · Prototipo TRL 4 (Máster en Bioinformática y Bioestadística, UOC-UB)**
 
-Un **sistema de auditoría de datos oceanográficos** con tres componentes:
-
-1. **Pipeline reproducible** (`run/main.py`): control previo (comprobaciones + cuarentena) → ingesta `.cnv` → contrato de calidad → segregación de anomalías (Isolation Forest) → Parquet versionado con `provenance.json`, `run_summary.json` y **`outputs/RESUMEN_ULTIMA.html`**. Por defecto la **misma** cadena aplica a **todas** las radiales en `data/cnv/`. El alcance se puede acotar con **`IEO_PIPELINE_RADIAL=<id>`** (`cudillero`, `gijon`, `santander`, `coruna`, `vigo`) para menos CPU; **`IEO_ONLY_CUDILLERO=1`** equivale a `IEO_PIPELINE_RADIAL=cudillero`. Si la corrida aborta por excepción no capturada, el resumen HTML se escribe igualmente con sección **Error fatal**.
-2. **Contrato de datos en código** (`src/ieo/validation/`): reglas con severidad ERROR/WARNING versionadas en git y verificadas en CI — no en un documento PDF.
-3. **Visor gobernado** (`run/app.py`): demo **priorizada en Gijón** (hero + embudo de pasos narrados en `viewer_presentation.py`), mapas Cantábrico y transecto como **contexto visual**, selección principal de estación por **botones**, series T/S @ 5 m con Marcos + bandas. Si hay corrida con Parquet bajo `outputs/runs/`, el visor la usa **filtrando por radial** también para **Gijón**; si falta corrida útil cae a `.cnv` clasificados. **Holdout del último mes**, marcadores sin unir huecos de campaña; varios CTD en un mismo mes → **lance más profundo**. Detalle y orden de carga: [`docs/visor_radiales.md`](docs/visor_radiales.md).
-
-La arquitectura es transferible a otros dominios: datos volcánicos, calidad de agua, cualquier serie temporal de sensor. Ver [`docs/arquitectura_validacion_datos.md`](docs/arquitectura_validacion_datos.md) y [`docs/domain_catalog.md`](docs/domain_catalog.md).
-
-**TRL actual: 4** — pipeline multi-radial + demo reproducible (presentación priorizada en Gijón). Limitaciones clasificadas (financiación vs metodología vs alcance TFM): [`docs/posicionamiento_trl.md`](docs/posicionamiento_trl.md).
+Sistema de ingesta, validación física, control de calidad estadístico y visualización de perfiles verticales CTD en formato Sea-Bird (`.cnv`). El pipeline aplica un control previo de ficheros con cuarentena, normaliza los datos a un esquema canónico en Polars, evalúa puertas físicas deterministas (rangos globales, sensor bloqueado, estabilidad hidrostática TEOS-10 y saltos verticales), entrena sin fuga temporal una climatología robusta y un conjunto estratificado de modelos Isolation Forest sobre espacio de residuos, y soporta calibración de umbral con revisión experta (HITL). Produce tablas Apache Parquet etiquetadas bajo la escala primaria IOC/UNESCO, registros de trazabilidad e informes reproducibles consumidos por un módulo de evaluación científica y por un visor en Streamlit.
 
 ---
 
-## Demo rápida → [`DEMO.md`](DEMO.md)
+## Arquitectura del sistema
 
-Pipeline sobre ficheros **SeaBird `.cnv`** y visor **Streamlit** (Marcos + bandas tipo ATAC) para **radiales Cantábrico**. El visor lee los **Parquet** de la última corrida cuando el esquema es compatible (conjunto multi-radial en disco) y aplica **`radial_id=gijon`** en la demo de pantalla única para filtrado y series rápidas.
+```mermaid
+flowchart TD
+    CNV["data/cnv/**/*.cnv"] --> GATE["Capa 0: validators/ingest_gate.py"]
+    GATE -->|"Cabecera invalida"| QUAR["data/quarantine/ + reasons.json"]
+    GATE -->|"Aceptado"| CANON["CnvReader + transform.py: *.ctd_canonical.parquet + provenance.json"]
 
-**Modelo en el visor:** tendencia + estacionalidad mensual (Marcos); incertidumbre = residuos **iid gaussianos** (σ constante, **sin AR**). Pronóstico sobre el **último mes con observación** (excluido del ajuste). Puntos de observación y ajuste como **marcadores** (sin polilíneas entre campañas).
+    CANON --> SPLIT["pipelines/split.py: particion cronologica 80/20 por campana YYYY-MM (split.json)"]
 
-**Auditoría de clasificación radial en disco:** `python run/audit_cnv_radials.py` → `outputs/temporal/cnv_radial_audit.csv` (generado localmente; no versionado).
+    SPLIT -->|"80 % campanas antiguas (train_paths)"| CLIM["climatology.py: data/climatology/ctd_clim.parquet"]
+    SPLIT -->|"80 % campanas antiguas (sin fallos fisicos)"| FIT["anomaly.py: data/climatology/iforest_bundle.joblib"]
+    CLIM --> FIT
 
----
+    CANON --> QC["Paso 02 en paralelo: pipelines/qc.py"]
+    CLIM --> QC
+    FIT --> QC
+    THR["data/qc_calibration/threshold.json (opcional, ieo calibrate-qc)"] --> QC
 
-## Carpetas de datos
+    QC --> OUT["*_ctd_clean.parquet | *_ctd_anomalies.parquet | *_ctd_anomaly_audit.parquet"]
+    OUT --> CONS["perfiles_all.ctd_clean.parquet | run_summary.json | RESUMEN_ULTIMA.html"]
+    OUT --> CAND["outputs/reports/qc_candidates_*.csv"]
+    CAND -.->|"Etiquetado experto (0/1)"| THR
 
-| Ubicación | Uso |
-|-----------|-----|
-| `data/cnv/` | **Entrada en disco:** `.cnv` de todas las radiales. Por defecto el pipeline aplica la **misma** cadena a todas. Alcance opcional: `IEO_PIPELINE_RADIAL=cudillero|gijon|santander|coruna|vigo`. Compatibilidad: `IEO_ONLY_CUDILLERO=1` (= `cudillero`). El visor prioriza Parquet de `outputs/runs/` cuando la corrida es válida (incl. filtrado a la radial de la demo, hoy **Gijón**). |
-| `data/quarantine/` | `.cnv` rechazados en el **control previo** + `reasons.json`. |
-| `data/processed/` | **Legacy** (CSV Sireno Excel/Gijón, si existiera en tu copia local). **No** la crea el pipeline CNV actual ni es obligatoria para auditar `.cnv`. |
-| `outputs/runs/<run_id>/data/*.parquet` | **Salida del pipeline** y **entrada del visor** (multi-radial): `*_ctd_clean.parquet`, `*_ctd_anomalies.parquet`, `perfiles_all.ctd_clean.parquet`, etc. El visor filtra por `radial_id`. |
-| `outputs/temporal/radial_geo_index.cache.json` | **Caché local** del índice geo del visor (invalidada por huella del árbol `data/cnv/**/*.cnv`). Generado al vuelo; no versionado. |
-| `outputs/RESUMEN_ULTIMA.html` | **Resumen visual** de la última ejecución de `run/main.py` (se sobrescribe siempre, incluso si la corrida termina en error fatal). |
-| `outputs/pipeline_manifest.json` | Índice incremental (SHA256 por `.cnv`); no versionado. |
-| `outputs/artifact_cache/` | Parquet canónicos y QC reutilizables entre ejecuciones; no versionado. |
+    SPLIT -->|"20 % campanas recientes (test_paths)"| EVAL["monitoring/eval_iforest.py (solo inferencia, sin reentrenar)"]
+    CLIM --> EVAL
+    FIT --> EVAL
+    EVAL --> EVALOUT["outputs/runs/RUN_ID/evaluation/ (sensibilidad + benchmark sintetico + auditoria)"]
 
-> **Trazabilidad:** `outputs/runs/<run_id>/provenance.json` registra el SHA256 de cada fichero fuente,
-> la versión de Python, la plataforma y los parámetros de la corrida. Los ficheros `.hex` y `.xmlcon`
-> originales del CTD se conservan en la base de datos del buque; el SHA256 del `.cnv` exportado
-> es suficiente para rastrear la cadena de custodia.
-
-Las carpetas `data/*` (salvo `.gitkeep`) y la mayoría de `outputs/*` están en **`.gitignore`**.
-
----
-
-## Arranque rápido
-
-Orden: **primero** el pipeline (genera Parquet), **después** el visor.
-
-```bash
-# 1. Instalar dependencias (una sola vez)
-pip install -r run/requirements.txt
-
-# 2. Coloca los .cnv en data/cnv/ (mezcla de radiales OK; el pipeline ingiere todas por defecto)
-
-# 3. Ejecutar el pipeline (incremental por defecto: solo .cnv nuevos o modificados)
-python run/main.py           # consola: datos → pasos → progreso → resultados → Streamlit
-# Reconstrucción completa:  $env:IEO_FULL_REBUILD = "1"  (PowerShell)
-
-# 4. Abrir el resumen visual (opcional)
-#    outputs/RESUMEN_ULTIMA.html en el navegador
-
-# 5. Lanzar el visor
-streamlit run run/app.py     # → demo radial Gijón (E1GI–E4GI); ejecutar después del pipeline para ir por Parquet
+    CONS --> APP["Visor Streamlit: run/app.py"]
 ```
 
-**Docker (opcional):** ver [`docs/operacion_tfm.md`](docs/operacion_tfm.md).
+---
+
+## Capas de control de calidad
+
+Las capas están encadenadas en serie: un fallo crítico en las puertas físicas asigna `qc_flag = 4` y excluye el registro tanto del entrenamiento como de la inferencia del modelo estadístico.
+
+| Capa | Módulos principales (`src/ieo/`) | Qué evalúa | Salida / Efecto |
+|---|---|---|---|
+| **Capa 0 — Ingesta y cuarentena** | `validators/ingest_gate.py`, `io_handlers/cnv_reader.py`, `pipelines/transform.py` | Integridad de cabecera Sea-Bird, presencia de columnas mínimas de presión/profundidad y temperatura, normalización de tipos y `row_id`. | Ficheros corruptos movidos a `data/quarantine/` con `reasons.json`; perfiles válidos escritos en `*.ctd_canonical.parquet`. |
+| **Capa 1 — Puertas físicas y contrato radial** | `validators/physical_gates.py`, `validators/radial_contract.py` | Rango termodinámico bruto (`T` en `[-2.5, 40.0] °C`, `S` en `[2.0, 42.0] PSU`), sensor bloqueado en descenso, inversión de densidad potencial $\sigma_0$ (TEOS-10 por tramos $\le 100$ y $> 100\text{ dbar}$) y saltos verticales por banda de $\Delta z$. | Máscaras booleanas por nivel; fallos críticos reciben `qc_flag = 4` directo y quedan excluidos del entrenamiento de Capa 3; saltos moderados reciben `qc_flag = 3`. |
+| **Capa 2 — Climatología robusta y espacio de residuos** | `pipelines/split.py`, `pipelines/climatology.py`, `pipelines/qc_features.py` | Mediana y dispersión robusta ($1.4826 \cdot \text{MAD}$) calculadas solo sobre `train_paths` con respaldo jerárquico `station_bin_month -> station_bin_quarter -> radial_bin_month -> station_bin -> profile`. Vector de 6 variables: residuos con signo (`feat_t_res`, `feat_s_res`), gradientes verticales (`feat_grad_t`, `feat_grad_s`) e índice de picos QARTOD (`feat_spike_t`, `feat_spike_s`). | Tabla `ctd_clim.parquet` y matriz $X \in \mathbb{R}^{N \times 6}$ invariante a la estructura normal de la termoclina. |
+| **Capas 3, 4 y 5 — Isolation Forest histórico, HITL y banderas** | `monitoring/anomaly.py`, `monitoring/hitl.py`, `monitoring/qc_flags.py` | Un `IsolationForest(contamination="auto", max_samples="auto")` por estrato `radial|banda_profundidad` (con respaldo `radial|merged`) ajustado solo en `train_paths` (`offset_ == -0.5`). Inferencia por perfil mediante $S(x) = -\text{decision\_function}(x)$. Selección de 1 candidato máximo por lance distinto y calibración de umbral por índice $J$ de Youden. | Bundle `iforest_bundle.joblib`, CSV `qc_candidates_*.csv`, umbral `threshold.json` y separación en `ctd_clean`, `ctd_anomalies` y `ctd_anomaly_audit`. |
+
+### Escala de banderas `qc_flag` (IOC/UNESCO 54, Vol. 3 — NERC L34)
+
+Definida en `src/ieo/monitoring/qc_flags.py` con orden estricto de precedencia `9 > 4 > 3 > 2 > 1`. El código `0` no pertenece al vocabulario primario IODE L34; los niveles no evaluados reciben el código `2`.
+
+| `qc_flag` | Etiqueta IODE | Criterio de asignación en el pipeline | Destino Parquet |
+|---|---|---|---|
+| `1` | `Good` | Supera las puertas físicas y presenta $S(x) < \text{threshold}$ (o régimen sin umbral calibrado y estrato evaluado). | `*.ctd_clean.parquet` |
+| `2` | `Not evaluated` | Estrato `radial|banda` y respaldo `radial|merged` con menos de `min_rows_per_stratum` (`10`) muestras en `train`, o perfil sin variables suficientes. | `*.ctd_clean.parquet` (con bandera explícita) |
+| `3` | `Questionable / suspect` | Supera pruebas críticas pero incumple una regla no crítica del contrato (salto vertical moderado). | `*.ctd_clean.parquet` (con bandera explícita) |
+| `4` | `Bad` | Falla al menos una puerta física crítica de Capa 1 o alcanza $S(x) \ge \text{threshold}$ calibrado en Capa 4. | `*.ctd_anomalies.parquet` |
+| `9` | `Missing data` | Fila sin profundidad utilizable o sin medidas simultáneas de temperatura y salinidad. | Excluido de `clean` y `anomalies` (registrado en `audit`) |
 
 ---
 
-## Alcance radial del pipeline
+## Estructura del repositorio
 
-En `data/cnv/` suelen convivir casts de **Gijón, Santander, Vigo, A Coruña y Cudillero**.
-Cada `.cnv` trae la radial en metadatos SeaBird, sobre todo:
-
-| Metadato | Ejemplo |
-|----------|---------|
-| `** Cruise:` | `Radial Santander`, `Radial Gijón`, …; `RCAN_*` / `Radiales Cantábrico` = **campaña**, no radial |
-| `** Latitude/Longitude:` | **Principal** para asignar radial si el cruise es ambiguo |
-| `** Station:` | Número de estación del cast (E2SA, E2GI, …) |
-| Nombre fichero | `gjul101.cnv` → Gijón; prefijo `s` → Santander; `jul301.cnv` sin prefijo → Cudillero (si no hay coords) |
-
-Por defecto el pipeline **evalúa e ingiere todas** las radiales clasificables (mismo control previo, Parquet, contrato e Isolation Forest). La salida (`run_summary.json`, consola, `RESUMEN_ULTIMA.html`) incluye **inventario por ciudad/radial** y el detalle de la corrida.
-
-- Acotar una radial (menos CPU): `IEO_PIPELINE_RADIAL=gijon python run/main.py` (ids: `cudillero`, `gijon`, `santander`, `coruna`, `vigo`).
-- Compatibilidad: `IEO_ONLY_CUDILLERO=1` equivale a `IEO_PIPELINE_RADIAL=cudillero`.
-- `IEO_ALL_RADIALS=1` es redundante con el valor por defecto (se avisa en consola).
-- Límite de prueba: `IEO_MAX_CNV=10 python run/main.py`
-- Contrato de **años** en columna `fecha` (paso 01b y QC del visor con Parquet): `IEO_SAMPLING_YEAR_MIN`, `IEO_SAMPLING_YEAR_MAX` (enteros; ver [`docs/contrato_datos_radiales.md`](docs/contrato_datos_radiales.md)).
-
-Clasificación en `src/ieo/io/cnv_radial.py` (geo → cruise explícito → nombre). La regla geográfica de **A Coruña** usa Galicia occidental (`lon` ≤ −7° aprox.), no el Cantábrico central, para no confundir aguas al norte de Gijón con la radial coruñesa.
-
-La clasificación vive en `src/ieo/io/cnv_radial.py`.
-
----
-
-## Flujo del pipeline
-
-```
-data/cnv/**/*.cnv   (todas las radiales en disco)
-                  │
-                  ▼ Paso 00a: (opcional) acotar radial con IEO_PIPELINE_RADIAL / legacy IEO_ONLY_CUDILLERO
-                  │
-                  ▼ Paso 00b: control previo / cuarentena (ingest_gate.py)
-                  │   ─ si falla → data/quarantine/<ts>_fichero + reasons.json
-                  │   ─ SHA256 registrado en provenance.json
-                  │
-                  ▼ Paso 01: ingesta y normalización (CnvReader + ieo/transform/)
-                  │   ─ escribe <stem>.ctd_canonical.parquet
-                  │
-                  ▼ Paso 01b: contrato radial (ieo/validation/)
-                  │   ─ ERROR / WARNING por fila; informe HTML en checkpoints/
-                  │
-                  ▼ Paso 02: Isolation Forest (ieo/observability/anomaly.py)
-                  │   ─ escribe *_ctd_clean.parquet, *_ctd_anomalies.parquet, *_ctd_anomaly_audit.parquet
-                  │
-                  ▼ Paso 03: resumen de calidad (ieo/observability/quality_summary.py)
-                  │   ─ informe HTML legible para no técnicos
-                  │
-                  ▼ Cierre: provenance.json + bitácora + run_summary.json + outputs/RESUMEN_ULTIMA.html
-```
-
-**Isolation Forest** no sustituye el contrato radial: las capas están **encadenadas**. Las puertas físicas (rango bruto, sensor pegado, inversión de densidad TEOS-10) marcan Flag 4 por sí solas; el IF trabaja después sobre seis features de residuos (residuo climatológico, gradiente vertical y spike, para T y S), no sobre valores crudos, con `contamination="auto"` y estratificado por radial y profundidad. Detalle y fórmulas: `docs/metodologia_isolation_forest.md`.
-
-**Cuarentena de ficheros** vs **segregación de filas**: el **control previo** (paso 00b, `ingest_gate`) actúa sobre el fichero entero antes de tocarlo. El IF actúa sobre las filas ya cargadas. Son niveles distintos de control.
-
----
-
-## Resumen visual de la última corrida
-
-Tras **cada** ejecución de `python run/main.py` (éxito o error), el pipeline genera o actualiza:
-
-**`outputs/RESUMEN_ULTIMA.html`**
-
-- Una sola página, fácil de leer en el navegador.
-- Incluye estado de la corrida, pasos OK/fallidos, métricas rápidas, enlaces relativos a `run_summary.json`, `provenance.json` y la carpeta `checkpoints/` de esa corrida.
-- **Se sobrescribe** en cada ejecución (no acumula historial; el historial sigue en `outputs/runs/<run_id>/`).
-- Está en **`.gitignore`** para no versionar datos locales.
-
-La consola también imprime la ruta al final cuando el fichero existe.
-
----
-
-## Contrato mínimo de una corrida
-
-Tras un `python run/main.py` exitoso, bajo `outputs/runs/<run_id>/`:
-
-| Ruta relativa | Rol |
-|---------------|-----|
-| `provenance.json` | Fuentes y parámetros al inicio de la corrida. |
-| `run_summary.json` | Resumen estructurado: código de salida, pasos, artefactos, conteo de anomalías y errores. |
-| `data/<stem>.ctd_canonical.parquet` | Tabla normalizada (todas las filas) por fichero fuente. |
-| `data/<stem>.ctd_clean.parquet` | Filas no marcadas como anomalía. |
-| `data/<stem>.ctd_anomalies.parquet` | Filas anómalas (no eliminadas). |
-| `data/<stem>.ctd_anomaly_audit.parquet` | Registro del modelo de anomalías. |
-| `checkpoints/*.html` | Informes HTML legibles por paso. |
-
----
-
-## Estructura relevante
+La especificación matemática y funcional detallada de las capas de anomalías se encuentra en [`docs/IF.md`](docs/IF.md). Índices por directorio: [`src/README.md`](src/README.md), [`run/README.md`](run/README.md), [`docs/README.md`](docs/README.md) y [`data/demo_cnv/README.md`](data/demo_cnv/README.md).
 
 ```text
+IEO-Orchestrator/
+├── .github/workflows/ci.yml        # Integracion continua: ruff, pytest, pyright, pip-audit y bandit
+├── conftest.py                     # Inserta src/ y run/ en sys.path para ejecucion directa de pytest
+├── pyproject.toml                  # Configuracion de ruff y pyright (Python >= 3.11, sin empaquetado wheel)
+├── pytest.ini                      # Configuracion de la suite de pruebas
+├── requirements-dev.txt            # Dependencias de desarrollo y verificacion (pytest, ruff, pyright, gsw)
 ├── data/
-│   ├── cnv/                        # entrada: .cnv (subcarpetas por año OK)
-│   └── quarantine/                 # .cnv rechazados en el control previo
+│   ├── demo_cnv/                   # 4 ficheros .cnv sinteticos versionados para reproducibilidad
+│   ├── cnv/                        # Directorio local de entrada de ficheros .cnv (ignorado en Git)
+│   └── quarantine/                 # Ficheros rechazados por ingest_gate.py + reasons.json (ignorado en Git)
 ├── docs/
-│   ├── escalabilidad.md            # roadmap técnico (TimeGPT, CNV, GX, web)
-│   ├── arquitectura_validacion_datos.md
-│   ├── posicionamiento_trl.md
-│   └── ...
-├── src/
-│   ├── README.md                   # mapa de src/
-│   ├── ieo/                        # pipeline completo
-│   ├── 02_analysis.py              # Marcos + bandas iid (sin AR)
-│   └── atac_monthly_report.py      # figura mensual para el visor
+│   ├── IF.md                       # Especificacion tecnica del modulo Isolation Forest y su evaluacion
+│   ├── visor_radiales.md           # Arquitectura de carga y visualizacion en Streamlit
+│   ├── demo.md                     # Guia operativa de demostracion
+│   ├── domain_catalog.md           # Catalogo de dominios y extension a nuevas campanas
+│   ├── integracion_web_ieo.md      # Notas de despliegue e integracion institucional
+│   └── metodologia_radiales_*.md   # Textos metodologicos por radial cargados dinamicamente por run/app.py
 ├── run/
-│   ├── main.py                     # lanzador del pipeline
-│   ├── app.py                      # visor Streamlit
-│   ├── audit_cnv_radials.py        # auditoría de clasificación radial en data/cnv/
-│   └── requirements.txt
-├── tests/                          # pytest (fixtures sintéticos, sin datos reales)
-└── outputs/
-    ├── RESUMEN_ULTIMA.html         # resumen visual última corrida (gitignored)
-    └── runs/                       # artefactos por run_id (gitignored)
+│   ├── main.py                     # Punto de entrada de produccion del pipeline CTD
+│   ├── app.py                      # Aplicacion interactiva Streamlit
+│   ├── pipeline_runs.py            # Resolucion y carga de corridas Parquet para el visor
+│   ├── viewer_presentation.py      # Componentes visuales del visor
+│   ├── requirements.txt            # Dependencias de produccion (rangos compatibles)
+│   └── requirements.lock.txt       # Pines exactos auditados por pip-audit
+├── src/ieo/
+│   ├── cli.py                      # Orquestador CLI: subcomandos `run` y `calibrate-qc`
+│   ├── io_handlers/                # Lector Sea-Bird .cnv, parseo de cabeceras y clasificacion geografica radial
+│   ├── validators/                 # Control previo (ingest_gate), contrato radial y puertas fisicas TEOS-10
+│   ├── pipelines/                  # Esquema canonico, split 80/20, climatologia, features QC, cache y lote QC
+│   ├── monitoring/                 # Bundle Isolation Forest, flags IOC, calibracion HITL y eval_iforest.py
+│   ├── catalog/                    # Catalogo de radiales Cantabrico/Galicia y estaciones canonicas
+│   ├── execution/                  # Rutas de corrida, generacion de run_id y provenance SHA-256
+│   ├── analysis/                   # Modelo armonico-tendencia (marcos_model) y serie mensual con holdout
+│   ├── reports/                    # Informes HTML por paso, bitacora, RESUMEN_ULTIMA.html y figuras Plotly
+│   └── visualization/              # Carga auxiliar de perfiles .cnv por radial
+└── tests/                          # Suite unitaria e integracion (191 pruebas sobre datos sinteticos)
 ```
 
 ---
 
-## Stack
+## Requisitos e instalación
 
-Python 3.11+, Polars (pipeline), Pandas + Plotly (visor Streamlit), scikit-learn (Isolation Forest).
-
-**Validación:** contrato propio en `src/ieo/validation/`:
-- `radial_contract.py` — reglas CTD Cantábrico (temperatura, **salinidad con gradiente vertical**, saltos mes-a-mes con verificación de lagunas, deriva interanual, aviso por series cortas <5 años).
-- `generic_series_contract.py` — capa reutilizable: rango absoluto, duplicados, brechas, tendencia extrema.
-
-**Isolation Forest** (`src/ieo/observability/anomaly.py`, paso 02 en `pipeline_qc.py`):
-- `contamination="auto"` — sin tasa fija de datos malos. La frontera de decisión la fija la calibración con experto: etiqueta `outputs/reports/qc_candidates_<run_id>.csv` y ejecuta `python -m ieo calibrate-qc <csv>`, que escribe `data/qc_calibration/threshold.json`. Mientras no exista, solo las puertas físicas producen Flag 4.
-- `random_state=42` — resultado reproducible entre corridas.
-- Estratificación por `radial_id` y banda de profundidad (0–20 m / 20–100 m / >100 m).
-- Columnas categóricas (`estacion`, `cast`) y columnas con >40% NaN excluidas de las features.
-- `top_features` guardado solo para filas anómalas (audit más ligero).
-
-**Tests:** `pip install -r requirements-dev.txt` → `pytest tests/ -v`. No necesitan datos IEO.
-
----
-
-## Más detalle
-
-- Código activo en `src/`: **[`src/README.md`](src/README.md)**.
-- Carpeta `run/`: **[`run/README.md`](run/README.md)**.
-- Roadmap técnico: **[`docs/escalabilidad.md`](docs/escalabilidad.md)**.
-- TRL, limitaciones (financiación / metodología / alcance TFM): [`docs/posicionamiento_trl.md`](docs/posicionamiento_trl.md).
-- Arquitectura de validación: [`docs/arquitectura_validacion_datos.md`](docs/arquitectura_validacion_datos.md).
-- Visor Streamlit (mapa, rutas, `data/processed` legacy): [`docs/visor_radiales.md`](docs/visor_radiales.md).
-- Integración web IEO: [`docs/integracion_web_ieo.md`](docs/integracion_web_ieo.md).
-- Operación y Docker: [`docs/operacion_tfm.md`](docs/operacion_tfm.md).
-- Smoke test E2E: `python scripts/e2e_smoke.py --help`.
-
----
-
-## 🧪 Reproducibilidad y Toy Dataset (Evaluación del Tribunal)
-
-### Por qué no hay datos reales en el repositorio
-
-Los perfiles CTD del mar Cantábrico son propiedad del **Instituto Español de Oceanografía (IEO)** y están sujetos a embargo científico hasta su publicación oficial. No se incluyen en este repositorio público.
-
-### Toy Dataset: `data/demo_cnv/`
-
-La carpeta [`data/demo_cnv/`](data/demo_cnv/) contiene **4 ficheros `.cnv` sintéticos** con formato SeaBird auténtico, diseñados para auditar cada capa de la arquitectura sin necesidad de datos reales:
-
-| Fichero | Comportamiento esperado | Qué ejercita |
-|---|---|---|
-| `01_happy_path_Gijon.cnv` | Ingesta correcta, clasificado como radial **Gijón** (43.53°N, 5.50°W). Temperatura 15→11 °C (5–200 m), salinidad ~35.5 PSU. | Pipeline completo sin incidencias |
-| `02_happy_path_Santander.cnv` | Ingesta correcta, clasificado como radial **Santander** (43.45°N, 3.85°W). Perfil análogo. | Multi-radial en una sola corrida |
-| `03_quarantine_broken.cnv` | **Enviado a cuarentena** automáticamente. Sin líneas `# name N = var: …` en la cabecera: el `ingest_gate.py` no detecta columnas CTD y escribe `reasons.json` en `data/quarantine/`. | Control previo (paso 00b) |
-| `04_anomaly_stress_test.cnv` | Ingesta correcta, pero a **50 m de profundidad** hay un salto de temperatura a **34.5 °C** (límite físico del contrato: 32 °C). Genera **ERROR** en el contrato radial y la fila es detectada y separada por el **Isolation Forest**. | Contrato de datos (paso 01b) + IF (paso 02) |
-
-### Cómo ejecutarlo (3 pasos)
+- **Intérprete:** Python `3.11` o superior (probado en `3.11`, `3.12` y `3.14`).
+- **Gestión de rutas (`sys.path`):** el proyecto no define sección `[project]` en `pyproject.toml` ni requiere `pip install -e .`. Tanto `python run/main.py` como `pytest` (vía `conftest.py`) añaden `src/` automáticamente. Para invocar módulos internos con `python -m ieo ...` se debe definir `PYTHONPATH=src`.
+- **Comportamiento ante ausencia de `gsw` (TEOS-10):** `gsw` está declarado en `run/requirements.txt` y `requirements-dev.txt`. Si se ejecuta en un entorno Python reciente donde aún no se haya instalado la rueda binaria de `gsw` (por ejemplo, una instalación mínima en Python 3.14), `check_density_inversion` en `src/ieo/validators/physical_gates.py` captura `ImportError`, devuelve `evaluated = False` sin abortar el pipeline ni marcar falsos positivos, y `pytest` omite de forma controlada los 6 tests dependientes de TEOS-10 mediante `pytest.importorskip("gsw")`.
 
 ```bash
-# 1. Copiar el toy dataset a la carpeta de ingesta
-cp -r data/demo_cnv/* data/cnv/
-# En Windows (PowerShell):
-# Copy-Item data\demo_cnv\* data\cnv\ -Recurse
+python -m venv .venv
+# Linux / macOS:
+source .venv/bin/activate
+# Windows (PowerShell):
+# .\.venv\Scripts\Activate.ps1
 
-# 2. Ejecutar el pipeline
+python -m pip install --upgrade pip
+python -m pip install -r run/requirements.txt
+python -m pip install -r requirements-dev.txt
+```
+
+---
+
+## Reproducibilidad con datos de demostración
+
+### 1. Preparar datos de entrada y ejecutar el pipeline
+
+Copiar los cuatro archivos sintéticos desde `data/demo_cnv/` hacia `data/cnv/` y lanzar el orquestador `run/main.py`:
+
+**Windows (PowerShell):**
+```powershell
+Copy-Item data\demo_cnv\*.cnv data\cnv\ -Force
 python run/main.py
+```
 
-# 3. Abrir el visor
+**Windows (`cmd.exe`):**
+```cmd
+copy /Y data\demo_cnv\*.cnv data\cnv\
+python run\main.py
+```
+
+**Linux / macOS:**
+```bash
+cp data/demo_cnv/*.cnv data/cnv/
+python run/main.py
+```
+
+Al finalizar, la consola informa el identificador de corrida `outputs/runs/<run_id>` (por ejemplo, `outputs/runs/pipeline-20261213T173938Z-f7ba2522`).
+
+**Variables de entorno opcionales vigentes:**
+- `IEO_PIPELINE_RADIAL`: acota la ejecución a una radial (`cudillero`, `gijon`, `santander`, `coruna`, `vigo`). Por defecto procesa todas.
+- `IEO_FULL_REBUILD=1`: ignora la caché incremental (`outputs/artifact_cache/`) y recalcula ingesta y QC completos.
+- `IEO_IF_N_ESTIMATORS`: número de árboles del bundle Isolation Forest (por defecto `150`).
+- `IEO_QC_WORKERS`: número de procesos paralelos en el paso 02.
+- `IEO_REUSE_QC=0`: fuerza la reevaluación QC dentro del mismo directorio de corrida.
+- `IEO_MAX_CNV`: limita el número de ficheros `.cnv` ingeridos para pruebas rápidas.
+- `IEO_SAMPLING_YEAR_MIN` / `IEO_SAMPLING_YEAR_MAX`: acotan el rango de años admitido por el contrato radial.
+
+### 2. Ejecutar la evaluación científica sobre el bloque `test`
+
+Opera únicamente sobre `test_paths` registrados en `<ruta_run>/split.json` empleando `ctd_clim.parquet` e `iforest_bundle.joblib` ajustados en `train_paths`, sin reentrenar:
+
+**Windows (PowerShell):**
+```powershell
+$env:PYTHONPATH = "src"
+python -m ieo.monitoring.eval_iforest --project-root . --run-dir outputs\runs\<run_id>
+```
+
+**Windows (`cmd.exe`):**
+```cmd
+set PYTHONPATH=src
+python -m ieo.monitoring.eval_iforest --project-root . --run-dir outputs\runs\<run_id>
+```
+
+**Linux / macOS:**
+```bash
+PYTHONPATH=src python -m ieo.monitoring.eval_iforest --project-root . --run-dir outputs/runs/<run_id>
+```
+
+### 3. Calibrar el umbral de decisión con etiquetas de experto (HITL)
+
+Una vez rellenada la columna `etiqueta_experto` (`1` = fallo instrumental, `0` = hidrografía real, con ejemplos de ambas clases) en `outputs/reports/qc_candidates_<run_id>.csv`:
+
+```bash
+# Linux / macOS (en Windows fijar antes PYTHONPATH=src como en el punto 2):
+PYTHONPATH=src python -m ieo calibrate-qc outputs/reports/qc_candidates_<run_id>.csv --project-root .
+```
+
+El comando optimiza el índice $J$ de Youden, escribe `data/qc_calibration/threshold.json` e invalida automáticamente la huella `qc_fingerprint` de la caché incremental para la siguiente corrida.
+
+### 4. Iniciar el visor interactivo
+
+```bash
 streamlit run run/app.py
 ```
 
-Tras la ejecución encontrarás:
-- `data/quarantine/` — copia del fichero 03 con su `reasons.json`
-- `outputs/runs/<run_id>/checkpoints/02_anomalies.html` — la fila anómala a 50 m del fichero 04
-- `outputs/RESUMEN_ULTIMA.html` — resumen visual de toda la corrida
-- `outputs/audit_report.md` — generado con `python scripts/audit_report.py`
+### 5. Ejecutar la suite de pruebas automatizadas
+
+```bash
+# Verificacion especifica de metodologia sin leakage, climatologia trimestral, QARTOD, bundle y top-k:
+python -m pytest tests/test_iforest_methodology.py -v
+
+# Suite completa del repositorio (191 pruebas, sin dependencia de datos reales):
+python -m pytest
+```
+
+---
+
+## Salida y artefactos
+
+Todos los artefactos derivados están excluidos del control de versiones mediante `.gitignore`.
+
+| Ruta | Archivo / Carpeta | Función técnica |
+|---|---|---|
+| `data/quarantine/` | `<ts>_<nombre>.cnv` + `reasons.json` | Custodia de ficheros que no superan `ingest_gate.py` junto con la causa estructurada del rechazo. |
+| `data/climatology/` | `ctd_clim.parquet` | Tabla climatológica larga (mediana, $1.4826 \cdot \text{MAD}$, $n$) en 4 ámbitos calculada solo con `train_paths`. |
+| `data/climatology/` | `iforest_bundle.joblib` | `TrainedIsolationForestBundle` serializado: modelos por estrato, medianas de imputación y percentiles de `train`. |
+| `data/qc_calibration/` | `threshold.json` | Umbral calibrado de `anomaly_score` y métricas ($J$ de Youden, TPR, FPR) generados por `calibrate-qc`. |
+| `outputs/runs/<run_id>/` | `provenance.json` | Huellas SHA-256 de ficheros fuente, versiones de librerías, plataforma y parámetros de ejecución. |
+| `outputs/runs/<run_id>/` | `split.json` | Registro exacto de campañas `YYYY-MM` asignadas a `train_paths` (80 %) y `test_paths` (20 %). |
+| `outputs/runs/<run_id>/` | `run_summary.json` | Estado final (`exit_code`), pasos completados, conteo de errores de contrato, anomalías e inventario por radial. |
+| `outputs/runs/<run_id>/` | `logbook_<run_id>.html` | Bitácora HTML autocontenida de auditoría de la ejecución. |
+| `outputs/runs/<run_id>/data/` | `perfiles_all.ctd_clean.parquet` | Consolidado de niveles con `qc_flag` en `{1, 2, 3}` consumido de forma prioritaria por `run/app.py`. |
+| `outputs/runs/<run_id>/data/` | `perfiles_all.ctd_anomalies.parquet` | Consolidado de niveles marcados con `qc_flag = 4` (puertas físicas o Isolation Forest calibrado). |
+| `outputs/runs/<run_id>/data/` | `*_ctd_anomaly_audit.parquet` | Trazabilidad fila a fila por perfil: `qc_flag`, `qc_reason`, `anomaly_score`, `climatology_scope`, `stratum` y `top_features`. |
+| `outputs/reports/` | `qc_candidates_<run_id>.csv` | Selección estratificada de los niveles con mayor `anomaly_score` (máximo 1 fila por lance distinto) para etiquetado HITL. |
+| `outputs/` | `RESUMEN_ULTIMA.html` | Informe HTML de una página correspondiente siempre a la última corrida ejecutada (éxito o fallo). |
+| `outputs/runs/<run_id>/evaluation/` | `sensitivity_thresholds.csv`, `synthetic_benchmark.csv`, `synthetic_summary.json`, `audit_top15_casts.csv`, `audit_control_25_clean_casts.csv` | Resultados de `eval_iforest.py` sobre `test_paths`: comparativa de cortes teóricos vs empíricos, inyección reproducible (`seed=42`) de fallos (`spikes`, `drift`, `decoupled_ts` $\times$ 3 severidades) y muestras de auditoría experta y control de falsos negativos. |
+
+---
+
+## Alcance y limitaciones
+
+1. **Confidencialidad de los datos originales:** los perfiles CTD históricos del Programa Radiales pertenecen al IEO-CSIC y están sujetos a restricciones de distribución hasta su publicación oficial, por lo que `data/cnv/` se excluye del repositorio. Se distribuye en su lugar `data/demo_cnv/` con cuatro ficheros `.cnv` sintéticos en formato Sea-Bird (`01_happy_path_Gijon.cnv` [2019-03], `02_happy_path_Santander.cnv` [2019-04], `03_quarantine_broken.cnv` [cabecera inválida enviada a cuarentena] y `04_anomaly_stress_test.cnv` [2019-09, pico de `34.5 °C` a `50 m` marcado con `qc_flag = 4` por `density_inversion`]) exclusivamente para verificar el funcionamiento extremo a extremo.
+2. **Evaluación científica sobre el conjunto de demostración:** al ejecutar `eval_iforest` sobre una corrida alimentada únicamente con los 4 ficheros de `data/demo_cnv/`, la partición cronológica asigna las campañas `2019-03` y `2019-04` a `train` y `2019-09` (`04_anomaly_stress_test.cnv`) a `test`. Dado que ese único lance de `test` contiene un fallo físico real en Capa 1, el selector de lances base limpios (`_clean_casts`) contabiliza `n_clean_casts_used = 0`: se generan completos `sensitivity_thresholds.csv` y `audit_top15_casts.csv`, mientras que `synthetic_summary.json` deja constancia explícita de la ausencia de lances limpios para inyección sintética. La evaluación cuantitativa completa (`PR-AUC`, `Precision`, `Recall` y `F1`) requiere una serie multi-campaña con lances limpios en el 20 % reciente (verificada de forma sintética en `tests/test_iforest_methodology.py`).
+3. **Limitaciones operativas del prototipo (TRL 4):**
+   - La ingesta opera por lotes sobre ficheros `.cnv` depositados localmente en `data/cnv/`, sin conexión directa en tiempo real a servidores de buque ni bases de datos institucionales.
+   - En arranque en frío (mientras no exista `data/qc_calibration/threshold.json`), el Isolation Forest puntúa y ordena todos los niveles evaluados pero no asigna `qc_flag = 4` de forma autónoma, evitando imponer tasas arbitrarias de rechazo sin validación oceanográfica previa.
+   - La comprobación hidrostática TEOS-10 requiere la librería compilada `gsw`; el visor interactivo `run/app.py` está orientado a la exploración de series mensuales en las radiales del norte peninsular (con vista inicial centrada en Gijón).

@@ -1,5 +1,5 @@
 """
-Tests del contrato de datos — radial (radial_contract) y genérico (generic_series_contract).
+Tests del contrato de datos — radial (radial_contract).
 
 Todos los tests usan datos sintéticos: sin dependencia de CSV o Parquet del IEO.
 Pueden ejecutarse en CI sin datos reales.
@@ -10,7 +10,6 @@ Estructura
 - Sección B: validate_profile_dataframe (contrato de perfil CTD).
 - Sección C: validate_monthly_radial_series (contrato de serie mensual).
 - Sección D: validate_canonical_ctd_polars (wrapper Polars).
-- Sección E: generic_series_contract — reglas transferibles a otros dominios.
 """
 
 from __future__ import annotations
@@ -21,13 +20,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ieo.validation.generic_series_contract import (
-    GenericContractThresholds,
-    check_absolute_range,
-    check_duplicate_timestamps,
-    run_generic_contract,
-)
-from ieo.validation.radial_contract import (
+from ieo.validators.radial_contract import (
     DEFAULT_THRESHOLDS,
     Violation,
     ViolationSeverity,
@@ -313,120 +306,3 @@ def test_canonical_polars_future_year_in_profile() -> None:
     viols = validate_canonical_ctd_polars(df)
     assert any(v.code == "sampling_date_out_of_calendar_range" for v in viols)
 
-
-# ---------------------------------------------------------------------------
-# E — generic_series_contract (dominio-agnóstico)
-# ---------------------------------------------------------------------------
-
-
-def _generic_df(
-    *,
-    n: int = 24,
-    start: str = "2020-01-01",
-    freq: str = "MS",
-    base_val: float = 100.0,
-    sensor: str = "S1",
-    gap_after: int | None = None,
-    gap_months: int = 6,
-) -> pd.DataFrame:
-    dates = pd.date_range(start, periods=n, freq=freq)
-    if gap_after is not None and gap_after < n:
-        # Elimina algunas filas para crear una brecha
-        dates = dates.delete(list(range(gap_after, min(gap_after + gap_months, n))))
-    return pd.DataFrame(
-        {
-            "fecha": dates,
-            "valor": [base_val + np.sin(i) for i in range(len(dates))],
-            "sensor": [sensor] * len(dates),
-        }
-    )
-
-
-def test_generic_ok_no_violations() -> None:
-    df = _generic_df(n=24)
-    th = GenericContractThresholds(abs_min=0.0, abs_max=200.0)
-    viols = run_generic_contract(
-        df, col_time="fecha", col_value="valor", variable_name="señal", thresholds=th
-    )
-    assert viols == []
-
-
-def test_generic_range_error() -> None:
-    df = _generic_df(n=5, base_val=500.0)  # todos los valores fuera de [0, 200]
-    th = GenericContractThresholds(abs_min=0.0, abs_max=200.0)
-    viols = run_generic_contract(
-        df, col_time="fecha", col_value="valor", variable_name="señal", thresholds=th
-    )
-    assert any(v.code == "out_of_absolute_range" and v.severity == ViolationSeverity.ERROR for v in viols)
-
-
-def test_generic_gap_warning() -> None:
-    df = _generic_df(n=24, gap_after=5, gap_months=5)
-    th = GenericContractThresholds(max_gap_days=60.0)
-    viols = run_generic_contract(
-        df, col_time="fecha", col_value="valor", variable_name="señal", thresholds=th
-    )
-    assert any(v.code == "time_gap_detected" for v in viols), \
-        f"Debería detectar brecha > 60 días; obtenido: {viols}"
-
-
-def test_generic_duplicate_timestamps_warning() -> None:
-    df = _generic_df(n=3)
-    # Duplicar la primera fila
-    df = pd.concat([df, df.iloc[[0]]], ignore_index=True)
-    viols = check_duplicate_timestamps(df, col_time="fecha", variable_name="señal")
-    assert any(v.code == "duplicate_timestamps" for v in viols)
-
-
-def test_check_absolute_range_no_limits() -> None:
-    """Sin abs_min ni abs_max no debe emitir ninguna violación."""
-    vals = np.array([1.0, 2.0, 3.0])
-    viols = check_absolute_range(vals, variable_name="x")
-    assert viols == []
-
-
-def test_generic_trend_error() -> None:
-    """Serie con pendiente fuerte debe producir ERROR de tendencia extrema."""
-    dates = pd.date_range("2010-01-01", periods=72, freq="MS")
-    vals = np.linspace(0.0, 120.0, 72)  # +20 unidades/año ≈ extremo
-    df = pd.DataFrame({"fecha": dates, "valor": vals})
-    th = GenericContractThresholds(
-        warn_trend_per_year=1.0,
-        max_trend_per_year=5.0,
-        min_years_for_trend=5,
-    )
-    viols = run_generic_contract(
-        df, col_time="fecha", col_value="valor", variable_name="señal", thresholds=th
-    )
-    assert any(v.code == "extreme_annual_trend" and v.severity == ViolationSeverity.ERROR for v in viols)
-
-
-def test_generic_contract_transferable_to_volcano_example() -> None:
-    """
-    Ejemplo de transferibilidad: simula una serie de temperatura volcánica
-    con umbrales distintos a los del contrato oceánico.
-
-    Este test documenta intencionalmente el uso-tipo para nuevos dominios.
-    """
-    dates = pd.date_range("2015-01-01", periods=48, freq="MS")
-    temps = np.random.default_rng(0).uniform(50.0, 90.0, size=48)  # 50–90 °C
-    temps[20] = 250.0  # anomalía flagrante
-
-    df = pd.DataFrame({"fecha": dates, "temperatura_fumarola_c": temps, "punto": ["F1"] * 48})
-
-    th = GenericContractThresholds(
-        abs_min=20.0,
-        abs_max=200.0,
-        max_gap_days=95,
-    )
-    viols = run_generic_contract(
-        df,
-        col_time="fecha",
-        col_value="temperatura_fumarola_c",
-        col_id="punto",
-        variable_name="temperatura fumarola",
-        units="°C",
-        thresholds=th,
-    )
-    assert any(v.code == "out_of_absolute_range" for v in viols), \
-        "El valor 250 °C debe detectarse fuera del rango [20, 200]"

@@ -57,8 +57,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # Scripts exploratorios heredados con prefijo numerico: no son modulos
 # importables y no merecen el mismo rigor que el paquete.
-"src/00_data_scout.py" = ["ALL"]
-"src/02_analysis.py" = ["ALL"]
+"src/ieo/analysis/marcos_model.py" = ["ALL"]
 # En los tests, los asserts son el objetivo y los nombres largos son
 # descriptivos a proposito.
 "tests/*" = ["B011"]
@@ -70,7 +69,7 @@ known-first-party = ["ieo"]
 # Sustituye a pyrightconfig.json, que apuntaba a un venv inexistente y por eso
 # nunca se habia ejecutado.
 pythonVersion = "3.11"
-include = ["src", "run", "scripts", "tests"]
+include = ["src", "run", "tests"]
 # El proyecto no se instala: `conftest.py` monta src/ y run/ en sys.path en
 # tiempo de ejecucion. Sin declararlo aqui, pyright no resuelve `ieo.*` ni
 # `pipeline_runs` y produce decenas de reportMissingImports que no son fallos
@@ -80,8 +79,7 @@ exclude = [
     "**/__pycache__",
     ".pytest_tmp",
     "outputs",
-    "src/00_data_scout.py",
-    "src/02_analysis.py",
+    "src/ieo/analysis/marcos_model.py",
 ]
 # `basic` y no `strict`: el objetivo es cazar errores reales, no anotar 15.000
 # lineas. Subir el nivel cuando el baseline este a cero.
@@ -102,4 +100,4 @@ reportMissingTypeStubs = false
 #
 # Siguiente paso, cuando toque: instalar pandas-stubs, bajar el baseline a cero
 # empezando por src/ieo, y entonces promoverlo a bloqueante.
-# Concentracion actual del resto: scripts/e2e_smoke.py (62) y run/app.py (21).
+# Concentracion actual del resto: maintenance_scripts/e2e_smoke.py (62) y run/app.py (21).

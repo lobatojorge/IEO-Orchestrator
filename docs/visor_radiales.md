@@ -36,11 +36,11 @@ Tras cargar datos, el bloque “2 · … · Estación y series” incluye badges
 
 ## Clasificación geográfica (mapa y agregación)
 
-La posición de cada ciudad en el mapa resumen es la **mediana** de coordenadas de casts clasificados como esa radial (ver `src/ieo/reports/radial_cnv_geo.py`). La asignación por lat/lon está en `src/ieo/io/cnv_radial.py` → `classify_radial_by_position`: **A Coruña** se acota a **Galicia occidental** (longitud ≤ −7° y latitud en banda costera/plataforma), evitando etiquetar como Coruña el mar al norte de Gijón.
+La posición de cada ciudad en el mapa resumen es la **mediana** de coordenadas de casts clasificados como esa radial (ver `src/ieo/reports/radial_cnv_geo.py`). La asignación por lat/lon está en `src/ieo/io_handlers/cnv_radial.py` → `classify_radial_by_position`: **A Coruña** se acota a **Galicia occidental** (longitud ≤ −7° y latitud en banda costera/plataforma), evitando etiquetar como Coruña el mar al norte de Gijón.
 
 ## Caché del índice geo (rendimiento)
 
-- En cada rerun de Streamlit se calcula **una sola vez** una huella del árbol `*.cnv` bajo `data/cnv/`: `cnv_data_tree_fingerprint` en `src/ieo/cnv_layout.py` (conteo + `mtime_ns` máximo).
+- En cada rerun de Streamlit se calcula **una sola vez** una huella del árbol `*.cnv` bajo `data/cnv/`: `cnv_data_tree_fingerprint` en `src/ieo/io_handlers/cnv_layout.py` (conteo + `mtime_ns` máximo).
 - El resultado serializable del índice geo (ciudades, estaciones Plotly, contadores) se guarda en **`outputs/temporal/radial_geo_index.cache.json`** junto con la misma huella en el campo `token`. Si al arrancar el token coincide, se **reutiliza** el JSON y se evita reindexar miles de cabeceras.
 - Ese directorio está en `.gitignore`; al cambiar o añadir `.cnv`, la huella cambia y el índice se reconstruye.
 

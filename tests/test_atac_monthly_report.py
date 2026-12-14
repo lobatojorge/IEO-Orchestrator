@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from atac_monthly_report import build_atac_monthly_figure
+from ieo.analysis.atac_monthly_report import build_atac_monthly_figure
 
 
 def test_build_atac_monthly_figure_success() -> None:

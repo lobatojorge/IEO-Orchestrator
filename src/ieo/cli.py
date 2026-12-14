@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib.metadata
 import json
 import os
@@ -12,23 +13,21 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ieo.cnv_layout import non_year_shard_counts
-from ieo.cnv_preflight import run_cnv_preflight
-from ieo.ingest_gate import evaluate_file
-from ieo.io.cnv_radial import classify_cnv_radial, filter_paths_by_radial
-from ieo.io.cnv_reader import CnvReader
-from ieo.io.excel_reader import ExcelReader
-from ieo.io.netcdf_reader import NetCDFReader
-from ieo.observability.hitl import (
+from ieo.io_handlers.cnv_layout import non_year_shard_counts
+from ieo.validators.cnv_preflight import run_cnv_preflight
+from ieo.validators.ingest_gate import evaluate_file
+from ieo.io_handlers.cnv_radial import classify_cnv_radial, filter_paths_by_radial
+from ieo.io_handlers.cnv_reader import CnvReader
+from ieo.monitoring.hitl import (
     calibration_path as hitl_calibration_path,
 )
-from ieo.observability.hitl import (
+from ieo.monitoring.hitl import (
     extract_top_n_candidates,
     load_threshold,
     write_candidates_csv,
 )
-from ieo.paths import cnv_dir, cnv_file_label_under_root
-from ieo.pipeline_cache import (
+from ieo.execution.data_paths import cnv_dir, cnv_file_label_under_root
+from ieo.pipelines.cache import (
     build_stem_to_source_key,
     entry_matches_file,
     incremental_enabled,
@@ -41,30 +40,41 @@ from ieo.pipeline_cache import (
     try_copy_cached_canonical,
     try_copy_cached_qc_triplet,
 )
-from ieo.pipeline_env import (
+from ieo.pipelines.env import (
     PIPELINE_RADIAL_ENV,
     allowed_pipeline_radials_csv,
     resolve_pipeline_scope,
 )
-from ieo.pipeline_qc import run_qc_batch
-from ieo.radial_labels import label_es
-from ieo.radiales_catalog import RADIAL_ID_CUDILLERO
+from ieo.pipelines.qc import run_qc_batch
+from ieo.catalog.labels import label_es
+from ieo.catalog.radials import RADIAL_ID_CUDILLERO
 from ieo.reports.console_progress import ProgressBar
 from ieo.reports.console_run import PipelineConsole
 from ieo.reports.html_report import StepReport, write_step_report
 from ieo.reports.logbook import write_logbook
 from ieo.reports.resumen_ultima import write_resumen_ultima_html
-from ieo.runtime.paths import RunPaths
-from ieo.runtime.provenance import build_provenance, write_provenance_json
-from ieo.runtime.run_id import RunId, new_run_id
-from ieo.transform.climatology import build_climatology, climatology_path, write_climatology
-from ieo.transform.pipeline import PipelineConfig, ReaderFactory, build_canonical_lazyframe, write_parquet
+from ieo.execution.run_paths import RunPaths
+from ieo.execution.provenance import build_provenance, write_provenance_json
+from ieo.execution.run_id import RunId, new_run_id
+from ieo.pipelines.climatology import (
+    ClimatologyLookup,
+    build_climatology,
+    climatology_path,
+    write_climatology,
+)
+from ieo.pipelines.split import split_canonical_paths_chronological
+from ieo.monitoring.anomaly import (
+    IsolationForestConfig,
+    fit_isolation_forest_bundle,
+    iforest_bundle_path,
+)
+from ieo.pipelines.transform import PipelineConfig, ReaderFactory, build_canonical_lazyframe, write_parquet
 
 
 def _ingest_stats_template() -> dict[str, Any]:
     return {
         "n_cnv_encontrados": 0,
-        "n_cudillero_candidatos": 0,
+        "n_candidatos_radial": 0,
         "n_omitidas_otra_radial": 0,
         "omitidas_por_radial": {},
         "muestra_omitidas_radial": [],
@@ -92,9 +102,7 @@ def _ingest_stats_template() -> dict[str, Any]:
             "control previo → Parquet → contrato → Isolation Forest. "
             "El visor prioriza ese Parquet (misma auditoría). "
             f"Alcance opcional: `{PIPELINE_RADIAL_ENV}=cudillero|gijon|santander|coruna|vigo` "
-            "(menos CPU). Compatibilidad: `IEO_ONLY_CUDILLERO=1` equivale a "
-            f"`{PIPELINE_RADIAL_ENV}=cudillero`. `IEO_ALL_RADIALS=1` es redundante con el valor por defecto. "
-            "Lotes bajo carpetas sin año: `python run/preflight_cnv.py` o `IEO_CNV_PREFLIGHT=1` al ejecutar el pipeline."
+            "(menos CPU). Preflight opcional: `IEO_CNV_PREFLIGHT=1` al ejecutar el pipeline."
         ),
     }
 
@@ -173,7 +181,7 @@ def _apply_source_radial_row_filter(
     """
     import polars as pl
 
-    from ieo.pipeline_env import ALLOWED_PIPELINE_RADIAL_IDS
+    from ieo.pipelines.env import ALLOWED_PIPELINE_RADIAL_IDS
 
     names = lf.collect_schema().names()
 
@@ -475,7 +483,7 @@ def _run_pipeline_impl(
             candidates, scope_radial, cnv_root=cnv_root
         )
         ingest_stats["filtro_radial"] = scope_radial
-        ingest_stats["n_cudillero_candidatos"] = len(gate_candidates)
+        ingest_stats["n_candidatos_radial"] = len(gate_candidates)
         ingest_stats["n_omitidas_otra_radial"] = len(candidates) - len(gate_candidates)
         ingest_stats["omitidas_por_radial"] = omitidas_por_radial
         ingest_stats["muestra_omitidas_radial"] = radial_skips  # full list
@@ -527,7 +535,7 @@ def _run_pipeline_impl(
             return 2
     else:
         ingest_stats["filtro_radial"] = "todas"
-        ingest_stats["n_cudillero_candidatos"] = len(candidates)
+        ingest_stats["n_candidatos_radial"] = len(candidates)
         ingest_stats["n_omitidas_otra_radial"] = 0
         ingest_stats["omitidas_por_radial"] = {}
         ingest_stats["muestra_omitidas_radial"] = []
@@ -648,7 +656,7 @@ def _run_pipeline_impl(
 
     # Paquetes/versiones para provenance
     packages: dict[str, str] = {}
-    for pkg in ("polars", "scikit-learn", "python-calamine"):
+    for pkg in ("polars", "scikit-learn"):
         try:
             packages[pkg] = importlib.metadata.version(pkg)
         except Exception:
@@ -676,7 +684,7 @@ def _run_pipeline_impl(
     stem_to_key = build_stem_to_source_key(sources, cnv_root, source_labels)
 
     # Lectores (solo .cnv vía CnvReader en el flujo actual)
-    factory = ReaderFactory(cnv=CnvReader(), excel=ExcelReader(), netcdf=NetCDFReader())
+    factory = ReaderFactory(cnv=CnvReader())
     config = PipelineConfig()
 
     # Ingesta y artefacto canónico por cada source
@@ -860,20 +868,34 @@ def _run_pipeline_impl(
     qc_progress = ProgressBar()
     n_canonical = len(canonical_paths)
 
-    # Capa 2: la climatología por profundidad se calcula una sola vez sobre todos los
-    # canónicos. Cada trabajador del paso 02 ve un único perfil y no podría derivarla.
-    # Se hace antes de mirar la caché, porque entra en la huella de configuración.
-    clim_path = climatology_path(project_root)
-    try:
-        write_climatology(build_climatology(canonical_paths), clim_path)
-    except Exception:
-        clim_path = None
+    # Capa 2 y 3: climatología e Isolation Forest se entrenan una sola vez y **solo con las
+    # campañas más antiguas** (train). Las recientes (test) no participan: sin data leakage.
+    # Cada trabajador del paso 02 ve un único perfil y solo hace inferencia. Se hace antes de
+    # mirar la caché, porque ambos entran en la huella de configuración.
+    train_paths, test_paths, split_meta = split_canonical_paths_chronological(canonical_paths)
+    clim_path, bundle_p, train_warning = _train_qc_models(
+        project_root=project_root, train_paths=train_paths
+    )
+    if train_warning:
+        console.step_warn(train_warning)
+    for warning in split_meta["warnings"]:
+        console.step_warn(warning)
+    with contextlib.suppress(OSError):
+        _write_split_manifest(
+            run_paths.run_root,
+            train_paths=train_paths,
+            test_paths=test_paths,
+            meta=split_meta,
+            clim_path=clim_path,
+            bundle_path=bundle_p,
+        )
 
     calibration_p = hitl_calibration_path(project_root)
-    # La caché del paso 02 solo vale si la climatología y el umbral son los mismos: el `.cnv`
-    # de origen puede no haber cambiado y el resultado del QC sí.
+    bundle_fingerprint_p = iforest_bundle_path(project_root)
+    # La caché del paso 02 solo vale si la climatología, el modelo y el umbral son los mismos: el
+    # `.cnv` de origen puede no haber cambiado y el resultado del QC sí.
     qc_fingerprint = qc_config_fingerprint(
-        [p for p in (clim_path, calibration_p) if p is not None]
+        [p for p in (clim_path, bundle_fingerprint_p, calibration_p) if p is not None]
     )
 
     if incremental:
@@ -910,6 +932,7 @@ def _run_pipeline_impl(
         on_progress=lambda cur, tot: qc_progress.update(cur, tot, "02 · Calidad y anomalías"),
         climatology_path=clim_path,
         calibration_path=calibration_p,
+        model_bundle_path=bundle_p,
     )
 
     if clean_paths:
@@ -1122,7 +1145,7 @@ def run_calibrate_qc(*, project_root: Path, csv_path: Path) -> int:
     Flag 4. Es deliberado — arrancar sin umbral es mejor que arrancar con uno inventado — pero
     significa que mientras nadie etiquete, la Capa 3 solo sirve para ordenar sospechosos.
     """
-    from ieo.observability.hitl import (
+    from ieo.monitoring.hitl import (
         LABEL_COLUMN,
         calibrate_from_csv,
         calibration_path,
@@ -1156,6 +1179,94 @@ def run_calibrate_qc(*, project_root: Path, csv_path: Path) -> int:
         f"ejecución recalculará el QC de todos los perfiles."
     )
     return 0
+
+
+def _write_qc_candidates(
+    *,
+    run_data_dir: Path,
+    project_root: Path,
+    run_id: str,
+    top_n: int = 50,
+) -> Path | None:
+    """
+    Capa 4 — exporta los niveles más sospechosos de la corrida para revisión humana.
+
+    Une los `*_ctd_anomaly_audit.parquet` del run y deja un CSV con una columna
+    `etiqueta_experto` vacía y **una sola fila (la más anómala) por lance** (`source_file`), para
+    que un único lance averiado no acapare la lista. Al rellenarla (1 = fallo de sensor,
+    0 = hidrografía real) y ejecutar `ieo calibrate-qc <csv>`, se obtiene el umbral de decisión.
+    """
+    import polars as pl
+
+    audits = sorted(run_data_dir.glob("*ctd_anomaly_audit.parquet"))
+    if not audits:
+        return None
+    frames: list[pl.DataFrame] = []
+    for a in audits:
+        try:
+            frames.append(pl.read_parquet(a))
+        except Exception:
+            continue
+    if not frames:
+        return None
+    try:
+        audit = pl.concat(frames, how="vertical_relaxed")
+        candidates = extract_top_n_candidates(audit, top_n=top_n, distinct_by="source_file")
+        if candidates.is_empty():
+            return None
+        out = project_root / "outputs" / "reports" / f"qc_candidates_{run_id}.csv"
+        return write_candidates_csv(candidates, out)
+    except Exception:
+        return None
+
+
+def _write_split_manifest(
+    run_root: Path,
+    *,
+    train_paths: list[Path],
+    test_paths: list[Path],
+    meta: dict[str, Any],
+    clim_path: Path | None,
+    bundle_path: Path | None,
+) -> Path:
+    """Guarda `split.json` en el run: lo lee `ieo.monitoring.eval_iforest` para evaluar solo test."""
+    payload = {
+        **meta,
+        "train_paths": [str(p) for p in train_paths],
+        "test_paths": [str(p) for p in test_paths],
+        "climatology_path": str(clim_path) if clim_path else None,
+        "bundle_path": str(bundle_path) if bundle_path else None,
+    }
+    out = run_root / "split.json"
+    out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return out
+
+
+def _train_qc_models(
+    *,
+    project_root: Path,
+    train_paths: list[Path],
+) -> tuple[Path | None, Path | None, str | None]:
+    """
+    Climatología (Capa 2) y bundle del Isolation Forest (Capa 3), ambos **solo con train**.
+
+    Devuelve ``(ruta_climatologia, ruta_bundle, aviso)``; una ruta es None si su paso falló.
+    """
+    clim_path: Path | None = climatology_path(project_root)
+    try:
+        write_climatology(build_climatology(train_paths), clim_path)
+    except Exception:
+        return None, None, "Climatología no disponible: el paso 02 usa el respaldo por perfil."
+    bundle_path: Path | None = iforest_bundle_path(project_root)
+    try:
+        config = IsolationForestConfig(n_estimators=_env_int("IEO_IF_N_ESTIMATORS", 150) or 150)
+        bundle = fit_isolation_forest_bundle(
+            train_paths, ClimatologyLookup.load(clim_path), config, n_jobs=-1
+        )
+        bundle.save(bundle_path)
+    except Exception as exc:
+        return clim_path, None, f"Bundle IF no entrenado ({type(exc).__name__}: {exc}); QC por lance."
+    return clim_path, bundle_path, None
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1195,41 +1306,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-
-def _write_qc_candidates(
-    *,
-    run_data_dir: Path,
-    project_root: Path,
-    run_id: str,
-    top_n: int = 50,
-) -> Path | None:
-    """
-    Capa 4 — exporta los niveles más sospechosos de la corrida para revisión humana.
-
-    Une los `*_ctd_anomaly_audit.parquet` del run, ordena por puntuación descendente y deja un
-    CSV con una columna `etiqueta_experto` vacía. Al rellenarla (1 = fallo de sensor,
-    0 = hidrografía real) y ejecutar `ieo calibrate-qc <csv>`, se obtiene el umbral de decisión.
-    """
-    import polars as pl
-
-    audits = sorted(run_data_dir.glob("*ctd_anomaly_audit.parquet"))
-    if not audits:
-        return None
-    frames: list[pl.DataFrame] = []
-    for a in audits:
-        try:
-            frames.append(pl.read_parquet(a))
-        except Exception:
-            continue
-    if not frames:
-        return None
-    try:
-        audit = pl.concat(frames, how="vertical_relaxed")
-        candidates = extract_top_n_candidates(audit, top_n=top_n)
-        if candidates.is_empty():
-            return None
-        out = project_root / "outputs" / "reports" / f"qc_candidates_{run_id}.csv"
-        return write_candidates_csv(candidates, out)
-    except Exception:
-        return None

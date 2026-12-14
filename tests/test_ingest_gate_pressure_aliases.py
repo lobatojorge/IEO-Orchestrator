@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ieo.ingest_gate import evaluate_file
+from ieo.validators.ingest_gate import evaluate_file
 
 
 def _minimal_cnv_with_pr() -> str:

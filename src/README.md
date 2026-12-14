@@ -1,60 +1,16 @@
-# Carpeta `src/` — Código activo
+# Directorio `src/ieo/`
 
-## Paquete principal: `src/ieo/`
+Código fuente del paquete `ieo`. Para invocar subcomandos directamente mediante `python -m ieo ...` desde la raíz del repositorio, definir `PYTHONPATH=src`.
 
-Todo el código del pipeline de producción.
-
-| Subcarpeta / módulo | Responsabilidad |
-|---------------------|-----------------|
-| `ieo/io/` | Lectores: CnvReader (`.cnv` SeaBird), `cnv_radial.py` (clasificación por lat/lon + metadatos), Excel, NetCDF. |
-| `ieo/viz/load_radial_cnv_profiles.py` | Carga exploratoria de `.cnv` por `radial_id` (visor); asegura columna `estacion` desde cabecera cuando falta. |
-| `ieo/reports/radial_cnv_geo.py` | Índice geográfico (medianas lat/lon por radial) para el mapa del visor. |
-| `ieo/reports/monthly_at_depth.py` | Serie mensual a profundidad fija; un CTD/mes = lance **más profundo**. |
-| `ieo/reports/plot_gaps.py` | Utilidades Plotly por tramos (visor ATAC usa marcadores sin unir huecos). |
-| `ieo/transform/` | Esquema normalizado y construcción del LazyFrame de referencia. |
-| `ieo/validation/` | Contratos de calidad: `radial_contract.py` (reglas CTD Cantábrico) y `generic_series_contract.py` (capa reutilizable). |
-| `ieo/observability/` | Isolation Forest sobre residuos (`contamination="auto"`, `n_estimators=150`, `random_state=42`), flags IOC/UNESCO, calibración con experto, resumen de salud, auditoría de sesión. |
-| `ieo/runtime/` | Rutas por corrida (`run_id`), provenance, bitácora. |
-| `ieo/reports/` | Informes HTML por paso, `resumen_ultima.py` (RESUMEN_ULTIMA.html), `console_run.py` (salida estructurada en consola), bitácora y figuras Plotly (`figures_radiales.py`). |
-| `ieo/pipeline_cache.py` | Manifiesto incremental (`pipeline_manifest.json`) y caché de Parquet entre ejecuciones. |
-| `ieo/pipeline_qc.py` | Paso 02 en paralelo: contrato + cadena de 5 capas por perfil (puertas físicas → features de residuos → IF → umbral → flags). |
-| `ieo/ingest_gate.py` | Control previo (antes de ingestar): evalúa cada `.cnv` seleccionado y envía a cuarentena si no cumple reglas mínimas. |
-| `ieo/cli.py` | Orquesta todos los pasos del pipeline. Entrada: `run_pipeline()`. |
-| `ieo/cudillero_paths.py` | Rutas de datos: `cnv_dir()`, `checked_dir()` (y helpers legacy). |
-| `ieo/cnv_layout.py` | Detecta lotes bajo `data/cnv/` sin convención de carpeta-año (`AAAA/`). |
-| `ieo/cnv_preflight.py` | Inventario + preguntas + dubios para carpetas nuevas (puerta + radial). |
-| `ieo/radial_labels.py` | Nombres en español de `radial_id` para consola y `RESUMEN_ULTIMA.html`. |
-| `ieo/pipeline_env.py` | Resolución de `IEO_PIPELINE_RADIAL` y compatibilidad con variables legacy. |
-
-## Módulos ATAC (visor)
-
-| Archivo | Responsabilidad |
-|---------|-----------------|
-| `02_analysis.py` | Marcos (tendencia + Fourier), bandas iid sobre residuos (**sin AR**). |
-| `atac_monthly_report.py` | Figura mensual + holdout 1 mes; marcadores (sin polilíneas). Usada por `run/app.py`. |
-
-## Flujo de dependencias
-
-```
-run/main.py
-    └─► ieo/cli.py
-            ├─► ieo/cudillero_paths.py  (data/cnv/ recursivo)
-            ├─► ieo/pipeline_env.py      (alcance IEO_PIPELINE_RADIAL / legacy)
-            ├─► ieo/io/cnv_radial.py    (paso 00a · filtro por alcance, si aplica)
-            ├─► ieo/ingest_gate.py      (paso 00b · control previo / cuarentena por fichero)
-            ├─► ieo/io/cnv_reader.py    (paso 01 · lee .cnv SeaBird)
-            ├─► ieo/transform/          (paso 01 · normalización)
-            ├─► ieo/validation/         (paso 01b · contrato)
-            ├─► ieo/observability/      (paso 02 · anomalías)
-            └─► ieo/reports/            (checkpoints HTML + run_summary.json + RESUMEN_ULTIMA.html)
-
-run/app.py (Streamlit)
-    ├─► ieo/reports/figures_radiales.py  (mapa, coords)
-    ├─► ieo/reports/radial_cnv_geo.py    (índice ciudades/estaciones desde data/cnv/)
-    ├─► ieo/viz/load_radial_cnv_profiles.py  (CNV → pandas por radial)
-    └─► src/atac_monthly_report.py       (Marcos + ATAC)
-            └─► src/02_analysis.py
-```
-
-> El código de Streamlit (CSS, caché, lógica de UI) permanece en `run/app.py`.
-> Las funciones Plotly reutilizables sin Streamlit están en `ieo/reports/figures_radiales.py`.
+| Subpaquete / Módulo | Responsabilidad técnica |
+|---|---|
+| `cli.py` / `__main__.py` | Orquestación extremo a extremo (`run`) y calibración de umbral con etiquetas de experto (`calibrate-qc`). |
+| `io_handlers/` | Lectura de ficheros Sea-Bird `.cnv` (`cnv_reader.py`), parseo de cabeceras (`cnv_header.py`), estructura de carpetas (`cnv_layout.py`) y clasificación geográfica por radial (`cnv_radial.py`). |
+| `validators/` | Control previo y cuarentena (`ingest_gate.py`), inventario preflight (`cnv_preflight.py`), contrato radial (`radial_contract.py`) y puertas físicas por fila con TEOS-10 (`physical_gates.py`). |
+| `pipelines/` | Esquema canónico (`canonical_schema.py`), transformación a Parquet (`transform.py`), partición cronológica 80/20 (`split.py`), climatología robusta (`climatology.py`), matriz de residuos y QARTOD (`qc_features.py`), caché incremental (`cache.py`), variables de entorno (`env.py`) y ejecución paralela QC (`qc.py`). |
+| `monitoring/` | Entrenamiento e inferencia del bundle Isolation Forest (`anomaly.py`), banderas IOC/UNESCO L34 (`qc_flags.py`), extracción y calibración HITL (`hitl.py`), evaluación científica en `test` (`eval_iforest.py`) y registro de sesiones (`session_audit.py`). |
+| `catalog/` | Definición de radiales y códigos de estación (`radials.py`), etiquetas (`labels.py`) y resolución de estación canónica (`canonical_station.py`). |
+| `execution/` | Rutas de datos (`data_paths.py`), estructura de corrida (`run_paths.py`), identificadores (`run_id.py`) y trazabilidad SHA-256 (`provenance.py`). |
+| `analysis/` | Modelo armónico con tendencia y bandas gaussianas iid (`marcos_model.py`) e informe mensual con holdout (`atac_monthly_report.py`). |
+| `reports/` | Informes por paso (`html_report.py`), bitácora (`logbook.py`), resumen global (`resumen_ultima.py`), salida en consola (`console_run.py`, `console_progress.py`) y figuras Plotly (`figures_radiales.py`, `monthly_at_depth.py`, `plot_gaps.py`, `radial_cnv_geo.py`). |
+| `visualization/` | Carga auxiliar de perfiles `.cnv` filtrados por radial para el visor (`load_radial_cnv_profiles.py`). |

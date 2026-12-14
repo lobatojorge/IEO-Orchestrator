@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ieo.paths import cnv_file_label_under_root
+from ieo.execution.data_paths import cnv_file_label_under_root
 from ieo.reports.resumen_ultima import format_ingest_console
 
 
@@ -30,7 +30,7 @@ def test_format_ingest_console_includes_inventory_block() -> None:
             "inventario_por_radial": {"gijon": 3, "cudillero": 2},
             "inventario_total": 5,
             "filtro_radial": "todas",
-            "n_cudillero_candidatos": 2,
+            "n_candidatos_radial": 2,
             "n_omitidas_otra_radial": 3,
             "n_puerta_ok": 2,
             "n_cuarentena": 0,
@@ -53,7 +53,7 @@ def test_label_when_path_is_the_root_itself() -> None:
     """
     from pathlib import Path
 
-    from ieo.paths import cnv_file_label_under_root
+    from ieo.execution.data_paths import cnv_file_label_under_root
 
     root = Path("H:/proyecto/data/cnv")
     assert cnv_file_label_under_root(root, root) == root.name

@@ -8,11 +8,12 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
-from ieo.transform.climatology import (
+from ieo.pipelines.climatology import (
     MIN_SAMPLES_PER_CELL,
     SCOPE_RADIAL_BIN_MONTH,
     SCOPE_STATION_BIN,
     SCOPE_STATION_BIN_MONTH,
+    SCOPE_STATION_BIN_QUARTER,
     ClimatologyLookup,
     build_climatology,
     depth_bin,
@@ -47,7 +48,7 @@ def _profile_parquet(path: Path, *, estacion: str, n: int = 30) -> Path:
     return path
 
 
-def test_build_climatology_covers_the_three_scopes(tmp_path: Path) -> None:
+def test_build_climatology_covers_the_four_scopes(tmp_path: Path) -> None:
     paths = [
         _profile_parquet(tmp_path / f"p{i}.ctd_canonical.parquet", estacion="2")
         for i in range(3)
@@ -56,6 +57,7 @@ def test_build_climatology_covers_the_three_scopes(tmp_path: Path) -> None:
     assert not table.is_empty()
     assert set(table["scope"].to_list()) == {
         SCOPE_STATION_BIN_MONTH,
+        SCOPE_STATION_BIN_QUARTER,
         SCOPE_STATION_BIN,
         SCOPE_RADIAL_BIN_MONTH,
     }

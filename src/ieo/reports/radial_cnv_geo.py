@@ -11,11 +11,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from statistics import median
 
-from ieo.io.cnv_header import parse_cnv_station_number_from_path, parse_station_from_folder_name
-from ieo.io.cnv_radial import classify_cnv_radial, read_cnv_radial_hints
-from ieo.paths import cnv_dir
-from ieo.radial_canonical_station import resolve_canonical_station, station_display_name
-from ieo.radiales_catalog import (
+from ieo.io_handlers.cnv_header import parse_cnv_station_number_from_path, parse_station_from_folder_name
+from ieo.io_handlers.cnv_radial import classify_cnv_radial, read_cnv_radial_hints
+from ieo.execution.data_paths import cnv_dir
+from ieo.catalog.canonical_station import resolve_canonical_station, station_display_name
+from ieo.catalog.radials import (
     RADIAL_ID_CORUNA,
     RADIAL_ID_CUDILLERO,
     RADIAL_ID_GIJON,

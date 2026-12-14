@@ -43,7 +43,7 @@ Por defecto **todas** las radiales clasificables pasan por el mismo control prev
 
 ## Paso 1: Registrar el dominio en el catálogo
 
-Añadir el nuevo dominio a `src/ieo/radiales_catalog.py`:
+Añadir el nuevo dominio a `src/ieo/catalog/radials.py`:
 
 ```python
 # radiales_catalog.py
@@ -68,7 +68,7 @@ Usar `GenericContractThresholds` (independiente del dominio) o extender
 ### Opción A — contrato genérico (recomendada para empezar)
 
 ```python
-from ieo.validation.generic_series_contract import (
+from ieo.validators.generic_series_contract import (
     GenericContractThresholds, run_generic_contract
 )
 
@@ -94,11 +94,11 @@ violaciones = run_generic_contract(
 
 ### Opción B — contrato de dominio propio (para reglas físicas específicas)
 
-Crear `src/ieo/validation/volcanic_contract.py` siguiendo el mismo patrón
+Crear `src/ieo/validators/volcanic_contract.py` siguiendo el mismo patrón
 que `radial_contract.py`:
 
 ```python
-from ieo.validation.radial_contract import Violation, ViolationSeverity
+from ieo.validators.radial_contract import Violation, ViolationSeverity
 
 def validate_fumarola_series(df, *, thresholds) -> list[Violation]:
     violations: list[Violation] = []
@@ -112,7 +112,7 @@ def validate_fumarola_series(df, *, thresholds) -> list[Violation]:
 ## Paso 3: Filtrar el DataFrame al dominio correcto
 
 ```python
-from ieo.radiales_catalog import filter_dataframe_to_radial, RADIAL_ID_VOLCANICO
+from ieo.catalog.radials import filter_dataframe_to_radial, RADIAL_ID_VOLCANICO
 
 df_dominio, n_descartados = filter_dataframe_to_radial(df_completo, RADIAL_ID_VOLCANICO)
 if n_descartados > 0:
@@ -164,11 +164,11 @@ def test_volcanic_contract_detects_extreme_temp() -> None:
 
 | Módulo | Rol |
 |--------|-----|
-| `src/ieo/radiales_catalog.py` | Catálogo de códigos de estación por dominio; función `identify_radial` |
-| `src/ieo/validation/radial_contract.py` | Contrato específico CTD oceánico (T, S, gradientes, deriva) |
-| `src/ieo/validation/generic_series_contract.py` | Capa 0: rango absoluto, duplicados, brechas, tendencia — agnóstica al dominio |
-| `src/ieo/validation/__init__.py` | Punto de entrada unificado; exporta ambos contratos |
-| `src/ieo/runtime/provenance.py` | Trazabilidad corrida ↔ fuente de datos |
+| `src/ieo/catalog/radials.py` | Catálogo de códigos de estación por dominio; función `identify_radial` |
+| `src/ieo/validators/radial_contract.py` | Contrato específico CTD oceánico (T, S, gradientes, deriva) |
+| `src/ieo/validators/generic_series_contract.py` | Capa 0: rango absoluto, duplicados, brechas, tendencia — agnóstica al dominio |
+| `src/ieo/validators/__init__.py` | Punto de entrada unificado; exporta ambos contratos |
+| `src/ieo/execution/provenance.py` | Trazabilidad corrida ↔ fuente de datos |
 | `run/pipeline_runs.py` | Localiza y carga corridas (sin Streamlit; apto para tests) |
 
 ---

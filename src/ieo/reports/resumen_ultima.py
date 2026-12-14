@@ -12,7 +12,7 @@ import html
 from pathlib import Path
 from typing import Any
 
-from ieo.radial_labels import label_es
+from ieo.catalog.labels import label_es
 
 _EXIT_LABELS: dict[int, tuple[str, str]] = {
     0: ("ok", "Ejecución completada correctamente"),
@@ -57,7 +57,7 @@ def format_ingest_console(ingest: dict[str, Any]) -> str:
     lines.append("  --- Esta ejecución ---")
     rows: list[tuple[str, object]] = [
         ("Alcance", _filtro_ingesta_corto(filtro)),
-        ("Evaluados (control previo)", ingest.get("n_cudillero_candidatos", 0)),
+        ("Evaluados (control previo)", ingest.get("n_candidatos_radial", 0)),
         ("Fuera de alcance (en disco)", ingest.get("n_omitidas_otra_radial", 0)),
         ("Aceptados -> ingesta", ingest.get("n_puerta_ok", 0)),
         ("Rechazados -> cuarentena", ingest.get("n_cuarentena", 0)),
@@ -165,7 +165,7 @@ def _ingest_html_block(ingest: dict[str, Any]) -> str:
         ny_html = (
             "<h3>Lotes sin carpeta-año (primer segmento ≠ <code>AAAA</code>)</h3>"
             f"<p><strong>{_esc(n_ny)}</strong> ficheros .cnv — {ny_bits}. "
-            "Preflight: <code>python run/preflight_cnv.py</code></p>"
+            "Preflight opcional: <code>IEO_CNV_PREFLIGHT=1</code></p>"
         )
 
     pfs = ingest.get("cnv_preflight_summary")
@@ -180,7 +180,7 @@ def _ingest_html_block(ingest: dict[str, Any]) -> str:
     filtro = str(ingest.get("filtro_radial", "todas"))
     pipe_rows = [
         ("Alcance del pipeline", _filtro_ingesta_legible(filtro)),
-        ("Evaluados (control previo)", ingest.get("n_cudillero_candidatos", 0)),
+        ("Evaluados (control previo)", ingest.get("n_candidatos_radial", 0)),
         ("No evaluados en esta ejecución (siguen en disco; visor puede abrirlos)", ingest.get("n_omitidas_otra_radial", 0)),
         ("Aceptados → ingesta", ingest.get("n_puerta_ok", 0)),
         ("Rechazados → cuarentena", ingest.get("n_cuarentena", 0)),

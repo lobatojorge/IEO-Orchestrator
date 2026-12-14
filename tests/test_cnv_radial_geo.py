@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from ieo.io.cnv_radial import classify_radial_by_position
-from ieo.radiales_catalog import RADIAL_ID_CORUNA, RADIAL_ID_CUDILLERO, RADIAL_ID_GIJON, RADIAL_ID_SANTANDER
+from ieo.io_handlers.cnv_radial import classify_radial_by_position
+from ieo.catalog.radials import RADIAL_ID_CORUNA, RADIAL_ID_CUDILLERO, RADIAL_ID_GIJON, RADIAL_ID_SANTANDER
 
 
 @pytest.mark.parametrize(

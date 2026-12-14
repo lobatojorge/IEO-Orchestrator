@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ieo.pipeline_cache import (
+from ieo.pipelines.cache import (
     QC_FINGERPRINT_KEY,
     qc_config_fingerprint,
     try_copy_cached_qc_triplet,

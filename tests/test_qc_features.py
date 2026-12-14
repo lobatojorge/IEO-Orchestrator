@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ieo.transform.qc_features import (
+from ieo.pipelines.qc_features import (
     FEATURE_COLUMNS,
     build_feature_matrix,
     compute_climatological_residuals,
@@ -63,12 +63,12 @@ def test_nothing_is_computed_across_two_concatenated_casts() -> None:
     assert g.max() == 0.0
 
 
-def test_residual_is_standardised_distance_from_normal() -> None:
+def test_residual_is_standardised_signed_distance_from_normal() -> None:
     values = np.array([10.0, 13.0, 4.0])
     median = np.array([10.0, 10.0, 10.0])
     spread = np.array([1.0, 1.0, 2.0])
     res = compute_climatological_residuals(values, median, spread)
-    assert res.tolist() == [0.0, 3.0, 3.0]
+    assert res.tolist() == [0.0, 3.0, -3.0], "el signo distingue calido de frio"
 
 
 def test_residual_floors_the_spread_instead_of_dividing_by_zero() -> None:
@@ -91,13 +91,15 @@ def test_residual_removes_thermocline_bias() -> None:
     assert res[0] == res[1]
 
 
-def test_feature_matrix_shape_and_sign() -> None:
+def test_feature_matrix_shape_and_finiteness() -> None:
     z, t = _thermocline()
     s = 35.5 + 0.004 * z
     fm = build_feature_matrix(depth=z, temp=t, sal=s)
     assert fm.x.shape == (z.size, 6)
     assert fm.columns == FEATURE_COLUMNS
-    assert (fm.x >= 0.0).all(), "todas las features son magnitudes: más grande = más raro"
+    # Residuos con signo y spike QARTOD (<= 0 en tramos suaves): solo los gradientes son magnitudes.
+    assert (fm.x[:, 2:4] >= 0.0).all()
+    assert (fm.x[:, 4:6] <= 1e-9).all(), "una termoclina suave no tiene picos"
     assert np.isfinite(fm.x).all()
 
 

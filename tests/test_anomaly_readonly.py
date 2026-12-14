@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import tempfile
+from pathlib import Path
+
 import numpy as np
 import polars as pl
+import pytest
 
-from ieo.observability.anomaly import (
+from ieo.monitoring.anomaly import (
     CONTAMINATION_AUTO,
     MERGED_STRATUM_SUFFIX,
     STRATUM_NONE,
     IsolationForestConfig,
     detect_anomalies_isolation_forest,
+    fit_isolation_forest_bundle,
 )
-from ieo.observability.qc_flags import FLAG_BAD, FLAG_GOOD, FLAG_NOT_EVALUATED
-from ieo.transform.qc_features import FEATURE_COLUMNS
+from ieo.monitoring.qc_flags import FLAG_BAD, FLAG_GOOD, FLAG_NOT_EVALUATED
+from ieo.pipelines.qc_features import FEATURE_COLUMNS
 
 
 def _profile_df(n: int = 40, *, spike_at: int | None = None, delta: float = 6.0) -> pl.DataFrame:
@@ -36,13 +41,25 @@ def _profile_df(n: int = 40, *, spike_at: int | None = None, delta: float = 6.0)
     )
 
 
-def _run(df: pl.DataFrame, **kwargs):
+def _run(df: pl.DataFrame, *, train_df: pl.DataFrame | None = None, **kwargs):
+    cfg = IsolationForestConfig(n_estimators=48)
+    with tempfile.TemporaryDirectory() as tmp:
+        train_path = Path(tmp) / "train.ctd_canonical.parquet"
+        src = df if train_df is None else train_df
+        src.write_parquet(train_path)
+        bundle = fit_isolation_forest_bundle(
+            [train_path] if not src.is_empty() else [],
+            climatology=None,
+            config=cfg,
+            n_jobs=1,
+        )
     return detect_anomalies_isolation_forest(
         df=df,
         row_id_col="row_id",
-        config=IsolationForestConfig(n_estimators=48),
+        config=cfg,
         run_id="test",
         source_file="test.parquet",
+        model_bundle=bundle,
         n_jobs=1,
         **kwargs,
     )
@@ -98,6 +115,7 @@ def test_rows_failing_physics_are_excluded_from_training() -> None:
     queda fuera del entrenamiento y sin puntuación: ya tiene Flag 4 por física y no necesita
     al modelo.
     """
+    pytest.importorskip("gsw")
     outs = _run(_profile_df(spike_at=30, delta=6.0), threshold=None)
     audit = outs.audit_log
     scores = audit["anomaly_score"].to_numpy()
@@ -107,6 +125,19 @@ def test_rows_failing_physics_are_excluded_from_training() -> None:
     assert outs.metrics["n_excluded_from_training"] >= 1
     assert audit["stratum"].to_list()[30] == STRATUM_NONE
     # El resto del perfil sí se evalúa.
+    assert np.isfinite(scores[:30]).all()
+
+
+def test_gross_range_failure_is_excluded_from_training() -> None:
+    """G2-1 sin depender de gsw: fuera de rango bruto tampoco entrena ni recibe puntuación."""
+    outs = _run(_profile_df(spike_at=30, delta=80.0), threshold=None)
+    audit = outs.audit_log
+    scores = audit["anomaly_score"].to_numpy()
+    flags = audit["qc_flag"].to_list()
+    assert not np.isfinite(scores[30]), "la fila condenada no debe tener puntuación"
+    assert flags[30] == FLAG_BAD
+    assert outs.metrics["n_excluded_from_training"] >= 1
+    assert audit["stratum"].to_list()[30] == STRATUM_NONE
     assert np.isfinite(scores[:30]).all()
 
 

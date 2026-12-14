@@ -23,7 +23,7 @@ def test_station_markers_get_their_own_name() -> None:
     mapa recibían el mismo nombre, el de otra estación. Si aquel bucle no se había ejecutado,
     era un UnboundLocalError.
     """
-    from ieo.radial_canonical_station import station_display_name
+    from ieo.catalog.canonical_station import station_display_name
     from ieo.reports.radial_cnv_geo import RADIAL_DISPLAY_NAMES
 
     # Dos estaciones distintas de la misma radial deben tener nombres distintos.

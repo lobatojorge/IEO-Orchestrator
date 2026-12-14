@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from ieo.io.cnv_header import explain_sampling_year, year_from_filename_stem
+from ieo.io_handlers.cnv_header import explain_sampling_year, year_from_filename_stem
 
 
 def test_year_from_filename_apr94() -> None:
