@@ -122,8 +122,17 @@ class CnvReader:
         lf = lf.with_columns(pl.lit(rid).cast(pl.Utf8).alias("radial_id"))
 
         from ieo.catalog.canonical_station import resolve_canonical_station
+        from ieo.catalog.radials import reference_coords_for_radial
 
         hints = read_cnv_radial_hints(source)
+        ref_lat, ref_lon = reference_coords_for_radial(rid)
+        lat_deg = float(hints.lat_deg) if hints.lat_deg is not None else float(ref_lat)
+        lon_deg = float(hints.lon_deg) if hints.lon_deg is not None else float(ref_lon)
+        lf = lf.with_columns(
+            pl.lit(lat_deg).cast(pl.Float64).alias("lat_deg"),
+            pl.lit(lon_deg).cast(pl.Float64).alias("lon_deg"),
+        )
+
         st_folder = parse_station_from_folder_name(source)
         canon = resolve_canonical_station(
             rid or "",
@@ -143,6 +152,8 @@ class CnvReader:
             "start_time_iso": start_time_iso,
             "cnv_columns_raw": col_names,
             "station_from_header": st_num,
+            "lat_deg": lat_deg,
+            "lon_deg": lon_deg,
         }
         notes = [
             "Ingesta fichero SeaBird .cnv (handoff para pasos posteriores).",

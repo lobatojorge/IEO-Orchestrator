@@ -1,8 +1,20 @@
-"""Validación / contrato de datos para radiales (perfil + serie mensual)."""
+"""Validación / contrato de datos para radiales (Nivel 1 por perfil + Nivel 2 temporal)."""
 
 from .radial_contract import (
+    QF_COLUMNS,
+    QF_CONTRACT_COL,
+    QF_DENSITY_COL,
+    QF_FLATLINE_COL,
+    QF_GROSS_RANGE_COL,
+    QF_PRESSURE_COL,
+    QF_SPIKE_COL,
+    Level1ContractResult,
+    RadialContractThresholds,
     Violation,
     ViolationSeverity,
+    apply_radial_contract_polars,
+    evaluate_level1_arrays,
+    evaluate_temporal_audit,
     format_violations_markdown,
     infer_variable_kind,
     validate_canonical_ctd_polars,
@@ -11,8 +23,20 @@ from .radial_contract import (
 )
 
 __all__ = [
+    "QF_COLUMNS",
+    "QF_CONTRACT_COL",
+    "QF_DENSITY_COL",
+    "QF_FLATLINE_COL",
+    "QF_GROSS_RANGE_COL",
+    "QF_PRESSURE_COL",
+    "QF_SPIKE_COL",
+    "Level1ContractResult",
+    "RadialContractThresholds",
     "Violation",
     "ViolationSeverity",
+    "apply_radial_contract_polars",
+    "evaluate_level1_arrays",
+    "evaluate_temporal_audit",
     "format_violations_markdown",
     "infer_variable_kind",
     "validate_canonical_ctd_polars",

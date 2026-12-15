@@ -49,6 +49,14 @@ from ieo.monitoring.qc_flags import (
 from ieo.pipelines.climatology import ClimatologyLookup, depth_bin
 from ieo.pipelines.qc_features import FEATURE_COLUMNS, build_feature_matrix
 from ieo.validators.physical_gates import PhysicalGateResult, run_physical_gates
+from ieo.validators.radial_contract import (
+    QF_CONTRACT_COL,
+    QF_DENSITY_COL,
+    QF_FLATLINE_COL,
+    QF_GROSS_RANGE_COL,
+    QF_PRESSURE_COL,
+    QF_SPIKE_COL,
+)
 
 CONTAMINATION_AUTO: str = "auto"
 
@@ -179,20 +187,73 @@ def _month_column(df: pl.DataFrame) -> np.ndarray:
         return np.zeros(df.height, dtype=int)
 
 
+def _vertical_coord_or_nan(df: pl.DataFrame) -> np.ndarray:
+    """Coordenada vertical (``profundidad_m`` o ``pressure_dbar``) para bins y derivadas."""
+    if "profundidad_m" in df.columns:
+        return _column_or_nan(df, "profundidad_m")
+    if "pressure_dbar" in df.columns:
+        return _column_or_nan(df, "pressure_dbar")
+    return np.full(df.height, np.nan, dtype=float)
+
+
+def _resolve_gates_for_df(df: pl.DataFrame) -> PhysicalGateResult:
+    """Evalúa Nivel 1 usando `pressure_dbar` y `lat_deg`/`lon_deg` si existen en `df`."""
+    p_arr = _column_or_nan(df, "pressure_dbar") if "pressure_dbar" in df.columns else None
+    z_arr = _column_or_nan(df, "profundidad_m") if "profundidad_m" in df.columns else None
+    lat_arr = _column_or_nan(df, "lat_deg") if "lat_deg" in df.columns else None
+    lon_arr = _column_or_nan(df, "lon_deg") if "lon_deg" in df.columns else None
+    if lat_arr is not None and not bool(np.isfinite(lat_arr).all()):
+        lat_arr = None
+    if lon_arr is not None and not bool(np.isfinite(lon_arr).all()):
+        lon_arr = None
+    return run_physical_gates(
+        pressure=p_arr,
+        depth=z_arr,
+        temp=_column_or_nan(df, "temperatura_c"),
+        sal=_column_or_nan(df, "salinidad_psu"),
+        lat=lat_arr,
+        lon=lon_arr,
+        radial_id=_first_radial(df),
+    )
+
+
+def _attach_qf_columns(df: pl.DataFrame, gates: PhysicalGateResult) -> pl.DataFrame:
+    """Añade/actualiza las 6 columnas `Int8` del Contrato de Nivel 1 si están disponibles."""
+    n = df.height
+    if gates.qf_contract.size != n:
+        return df
+    return df.with_columns(
+        pl.Series(QF_PRESSURE_COL, gates.qf_pressure.tolist(), dtype=pl.Int8),
+        pl.Series(QF_GROSS_RANGE_COL, gates.qf_gross_range.tolist(), dtype=pl.Int8),
+        pl.Series(QF_FLATLINE_COL, gates.qf_flatline.tolist(), dtype=pl.Int8),
+        pl.Series(QF_DENSITY_COL, gates.qf_density.tolist(), dtype=pl.Int8),
+        pl.Series(QF_SPIKE_COL, gates.qf_spike.tolist(), dtype=pl.Int8),
+        pl.Series(QF_CONTRACT_COL, gates.qf_contract.tolist(), dtype=pl.Int8),
+    )
+
+
 def _build_layer2_features(
     df: pl.DataFrame,
     *,
     climatology: ClimatologyLookup | None,
+    exclude_mask: np.ndarray | None = None,
 ) -> tuple[np.ndarray, list[str], dict[str, Any], list[str]]:
     """
     Construye la matriz X (N x 6) de la Capa 2 a partir del canonico.
 
-    Si no hay climatologia disponible, los residuos quedan a 0 y el IF se apoya solo en
-    gradientes y spikes: sigue siendo espacio de residuos, pero sin el componente historico.
+    Las filas excluidas por Nivel 1 (`qf_contract ∈ {4, 9}`, pasadas en ``exclude_mask``)
+    se enmascaran como ``NaN`` **antes** de calcular gradientes y spikes para no contaminar
+    las features de sus niveles vecinos válidos.
     """
-    depth = _column_or_nan(df, "profundidad_m")
-    temp = _column_or_nan(df, "temperatura_c")
-    sal = _column_or_nan(df, "salinidad_psu")
+    depth = _vertical_coord_or_nan(df)
+    temp = _column_or_nan(df, "temperatura_c").copy()
+    sal = _column_or_nan(df, "salinidad_psu").copy()
+
+    if exclude_mask is not None:
+        mask = np.asarray(exclude_mask, dtype=bool)
+        if mask.shape == temp.shape and bool(mask.any()):
+            temp[mask] = np.nan
+            sal[mask] = np.nan
 
     t_med = t_spr = s_med = s_spr = None
     clim_scopes = ["none"] * df.height
@@ -363,14 +424,18 @@ def _training_matrix(
             continue
         if df.is_empty():
             continue
-        depth = _column_or_nan(df, "profundidad_m")
+        depth = _vertical_coord_or_nan(df)
         temp = _column_or_nan(df, "temperatura_c")
-        sal = _column_or_nan(df, "salinidad_psu")
         if not (np.isfinite(depth).any() and np.isfinite(temp).any()):
             continue
-        gates = run_physical_gates(depth=depth, temp=temp, sal=sal, radial_id=_first_radial(df))
-        keep = ~gates.excluded_from_training
-        x, _cols, _metrics, _scopes = _build_layer2_features(df, climatology=climatology)
+        gates = _resolve_gates_for_df(df)
+        exclude = gates.excluded_from_training
+        keep = ~exclude
+        if not bool(keep.any()):
+            continue
+        x, _cols, _metrics, _scopes = _build_layer2_features(
+            df, climatology=climatology, exclude_mask=exclude
+        )
         blocks.append(x[keep])
         strata.extend(s for s, k in zip(_resolve_strata(df, config=config), keep, strict=True) if k)
     x_all = np.vstack(blocks) if blocks else np.empty((0, len(FEATURE_COLUMNS)))
@@ -536,7 +601,7 @@ def _insufficient_features_outputs(
         clim_scopes=["none"] * n,
         feature_mode=REASON_INSUFFICIENT_FEATURES,
     )
-    scored = df.with_columns(
+    scored = _attach_qf_columns(df, gates).with_columns(
         pl.lit(None, dtype=pl.Float64).alias("anomaly_score"),
         pl.Series("qc_flag", flag_result.flags.astype(int).tolist(), dtype=pl.Int8),
         pl.Series("qc_reason", flag_result.reasons, dtype=pl.Utf8),
@@ -594,14 +659,13 @@ def detect_anomalies_isolation_forest(
         raise ValueError("Se requiere `model_bundle` (TrainedIsolationForestBundle) para puntuar.")
 
     n = df.height
-    depth = _column_or_nan(df, "profundidad_m")
+    depth = _vertical_coord_or_nan(df)
     temp = _column_or_nan(df, "temperatura_c")
-    sal = _column_or_nan(df, "salinidad_psu")
 
     # --- Capa 1: puertas fisicas -----------------------------------------
     gates = physical_gates
     if gates is None:
-        gates = run_physical_gates(depth=depth, temp=temp, sal=sal, radial_id=_first_radial(df))
+        gates = _resolve_gates_for_df(df)
 
     # --- Capa 2: features -------------------------------------------------
     usable_profile = bool(np.isfinite(depth).any()) and bool(np.isfinite(temp).any())
@@ -614,8 +678,9 @@ def detect_anomalies_isolation_forest(
             gates=gates,
         )
 
+    exclude = gates.excluded_from_training
     x, feature_cols, feat_metrics, clim_scopes = _build_layer2_features(
-        df, climatology=climatology
+        df, climatology=climatology, exclude_mask=exclude
     )
     feature_mode = "residual_features"
 
@@ -671,7 +736,7 @@ def detect_anomalies_isolation_forest(
         strata=stratum_used,
     )
 
-    scored = df.with_columns(
+    scored = _attach_qf_columns(df, gates).with_columns(
         pl.Series("anomaly_score", scores.astype(float).tolist()),
         pl.Series("qc_flag", flags.astype(int).tolist(), dtype=pl.Int8),
         pl.Series("qc_reason", flag_result.reasons, dtype=pl.Utf8),

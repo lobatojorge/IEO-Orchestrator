@@ -16,7 +16,7 @@ from typing import Any
 
 from ieo.execution.provenance import _sha256_file
 
-PIPELINE_SCHEMA_VERSION = "canonical-ctd-v1"
+PIPELINE_SCHEMA_VERSION = "canonical-ctd-v2"
 MANIFEST_NAME = "pipeline_manifest.json"
 CACHE_DIR_NAME = "artifact_cache"
 

@@ -76,7 +76,8 @@ def _null_gates(n: int) -> PhysicalGateResult:
         fail_range=zeros.copy(),
         fail_stuck=zeros.copy(),
         fail_density=zeros.copy(),
-        fail_jump=zeros.copy(),
+        fail_pressure=zeros.copy(),
+        fail_spike=zeros.copy(),
         density_evaluated=zeros.copy(),
         missing=zeros.copy(),
         suspect=zeros.copy(),
@@ -89,10 +90,21 @@ def _null_gates(n: int) -> PhysicalGateResult:
 def _physical_gates(df: pl.DataFrame) -> PhysicalGateResult:
     radials = df["radial_id"].to_list() if "radial_id" in df.columns else []
     radial = next((str(v) for v in radials if v), None)
+    p_arr = _column_or_nan(df, "pressure_dbar") if "pressure_dbar" in df.columns else None
+    z_arr = _column_or_nan(df, "profundidad_m") if "profundidad_m" in df.columns else None
+    lat_arr = _column_or_nan(df, "lat_deg") if "lat_deg" in df.columns else None
+    lon_arr = _column_or_nan(df, "lon_deg") if "lon_deg" in df.columns else None
+    if lat_arr is not None and not bool(np.isfinite(lat_arr).all()):
+        lat_arr = None
+    if lon_arr is not None and not bool(np.isfinite(lon_arr).all()):
+        lon_arr = None
     return run_physical_gates(
-        depth=_column_or_nan(df, "profundidad_m"),
+        pressure=p_arr,
+        depth=z_arr,
         temp=_column_or_nan(df, "temperatura_c"),
         sal=_column_or_nan(df, "salinidad_psu"),
+        lat=lat_arr,
+        lon=lon_arr,
         radial_id=radial,
     )
 

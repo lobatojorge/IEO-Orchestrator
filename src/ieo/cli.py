@@ -61,7 +61,7 @@ from ieo.pipelines.env import (
 )
 from ieo.pipelines.qc import run_qc_batch
 from ieo.pipelines.split import split_canonical_paths_chronological
-from ieo.pipelines.transform import PipelineConfig, ReaderFactory, build_canonical_lazyframe, write_parquet
+from ieo.pipelines.transform import PipelineConfig, ReaderFactory, build_canonical_lazyframe
 from ieo.reports.console_progress import ProgressBar
 from ieo.reports.console_run import PipelineConsole
 from ieo.reports.html_report import StepReport, write_step_report
@@ -69,6 +69,11 @@ from ieo.reports.logbook import write_logbook
 from ieo.reports.resumen_ultima import write_resumen_ultima_html
 from ieo.validators.cnv_preflight import run_cnv_preflight
 from ieo.validators.ingest_gate import evaluate_file
+from ieo.validators.radial_contract import (
+    QF_CONTRACT_COL,
+    apply_radial_contract_polars,
+    evaluate_temporal_audit,
+)
 
 
 def _ingest_stats_template() -> dict[str, Any]:
@@ -706,6 +711,12 @@ def _run_pipeline_impl(
                     entry={**entry, "sha256": sha},
                     run_canonical=out_parquet,
                 ):
+                    import polars as pl
+
+                    df_cached = pl.read_parquet(out_parquet)
+                    if QF_CONTRACT_COL not in df_cached.columns:
+                        df_cached, _ = apply_radial_contract_polars(df_cached)
+                        df_cached.write_parquet(out_parquet)
                     reused = True
                     ingest_stats["n_canonical_reutilizados"] += 1
                     canonical_paths.append(out_parquet)
@@ -727,7 +738,9 @@ def _run_pipeline_impl(
                     src,
                     filtro_radial=str(ingest_stats.get("filtro_radial", "todas")),
                 )
-                write_parquet(lf, out_parquet)
+                df_canon, _ = apply_radial_contract_polars(lf.collect())
+                out_parquet.parent.mkdir(parents=True, exist_ok=True)
+                df_canon.write_parquet(out_parquet)
                 sha = resolve_file_sha256(src, None)
                 publish_canonical_to_cache(
                     project_root=project_root,
@@ -868,6 +881,16 @@ def _run_pipeline_impl(
     qc_progress = ProgressBar()
     n_canonical = len(canonical_paths)
 
+    # Nivel 2 del Contrato (coherencia temporal desacoplada): exporta `temporal_audit.json`
+    # sin modificar `qf_contract` ni filtrar filas antes del split 80/20.
+    temporal_audit = evaluate_temporal_audit(canonical_paths, run_id=run_id.value)
+    temporal_audit_path = run_paths.run_root / "temporal_audit.json"
+    temporal_audit_path.write_text(
+        json.dumps(temporal_audit, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    _summary_artifacts["temporal_audit"] = str(temporal_audit_path)
+
     # Capa 2 y 3: climatología e Isolation Forest se entrenan una sola vez y **solo con las
     # campañas más antiguas** (train). Las recientes (test) no participan: sin data leakage.
     # Cada trabajador del paso 02 ve un único perfil y solo hace inferencia. Se hace antes de
@@ -971,13 +994,17 @@ def _run_pipeline_impl(
         title="01b · Contrato radial (resumen de la ejecución)",
         summary_lines=[
             f"Parquet evaluados: {n_canonical}",
-            f"Errores de contrato (total filas/reglas): {_summary_contract_errors}",
-            f"Ficheros con al menos un ERROR: {_n_files_contract_err}",
+            f"Errores de contrato Nivel 1 (reglas): {_summary_contract_errors}",
+            f"Ficheros con al menos un ERROR Nivel 1: {_n_files_contract_err}",
+            f"Alertas temporales Nivel 2 (temporal_audit.json): {temporal_audit['summary']['n_alerts']}",
         ],
         metrics={
             "n_inputs": float(n_canonical),
             "n_errors": float(_summary_contract_errors),
             "n_files_with_errors": float(_n_files_contract_err),
+            "n_temporal_alerts": int(temporal_audit["summary"]["n_alerts"]),
+            "n_intercampaign_jumps": int(temporal_audit["summary"]["n_intercampaign_jumps"]),
+            "n_instrumental_drift": int(temporal_audit["summary"]["n_instrumental_drift"]),
         },
         errors=[],
     )

@@ -86,7 +86,7 @@ def write_parquet(lf: pl.LazyFrame, out_path: Path) -> None:
     """
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    lf.sink_parquet(str(out_path))
+    lf.collect().write_parquet(str(out_path))
 
 
 def dataset_metrics(lf: pl.LazyFrame) -> dict[str, Any]:

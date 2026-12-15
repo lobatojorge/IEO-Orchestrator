@@ -18,6 +18,7 @@ from ieo.validators.radial_contract import filter_sampling_dates_pandas
 CLEAN_PARQUET_REL = Path("data") / "perfiles_all.ctd_clean.parquet"
 ANOM_PARQUET_REL = Path("data") / "perfiles_all.ctd_anomalies.parquet"
 PROVENANCE_REL = Path("provenance.json")
+TEMPORAL_AUDIT_REL = Path("temporal_audit.json")
 LATEST_SENTINEL = "__latest__"
 
 
@@ -86,6 +87,18 @@ def read_provenance_dict(run_root: Path) -> dict[str, Any] | None:
         return None
     try:
         return json.loads(prov.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def read_temporal_audit_dict(run_root: Path) -> dict[str, Any] | None:
+    """Lee ``temporal_audit.json`` (alertas metrológicas desacopladas de Nivel 2) si existe."""
+    audit_p = run_root / TEMPORAL_AUDIT_REL
+    if not audit_p.is_file():
+        return None
+    try:
+        data = json.loads(audit_p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
     except (OSError, json.JSONDecodeError):
         return None
 

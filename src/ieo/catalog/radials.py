@@ -26,6 +26,23 @@ RADIAL_STATION_CODES: dict[str, tuple[str, ...]] = {
     RADIAL_ID_SANTANDER: ("E2SA", "E3SA", "E4SA", "E5SA", "E6SA", "E7SA", "E8SA", "AGL"),
 }
 
+# Coordenadas de referencia (lat, lon) por radial para fallback TEOS-10 cuando falta cabecera.
+RADIAL_REFERENCE_COORDS: dict[str, tuple[float, float]] = {
+    RADIAL_ID_VIGO: (42.15, -8.90),
+    RADIAL_ID_CORUNA: (43.42, -8.45),
+    RADIAL_ID_CUDILLERO: (43.60, -6.15),
+    RADIAL_ID_GIJON: (43.67, -5.58),
+    RADIAL_ID_SANTANDER: (43.50, -3.78),
+}
+DEFAULT_REFERENCE_COORDS: tuple[float, float] = (43.50, -6.00)
+
+
+def reference_coords_for_radial(radial_id: str | None) -> tuple[float, float]:
+    """Centroide aproximado de la radial (lat_deg, lon_deg) para conversión TEOS-10."""
+    if radial_id is None:
+        return DEFAULT_REFERENCE_COORDS
+    return RADIAL_REFERENCE_COORDS.get(str(radial_id).strip().lower(), DEFAULT_REFERENCE_COORDS)
+
 _CODE_INDEX: list[tuple[str, str]] | None = None
 
 

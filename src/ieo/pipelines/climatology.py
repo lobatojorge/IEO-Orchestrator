@@ -108,8 +108,19 @@ def _long_frame(records: list[dict[str, object]]) -> pl.DataFrame:
     return pl.DataFrame(records, schema=_CLIM_SCHEMA)
 
 
+from ieo.validators.radial_contract import (
+    QARTOD_FAIL,
+    QARTOD_MISSING,
+    QF_CONTRACT_COL,
+    apply_radial_contract_polars,
+)
+
+
 def _collect_levels(canonical_paths: list[Path]) -> pl.DataFrame:
-    """Une los canonicos en una tabla plana de niveles con bin de profundidad y mes."""
+    """
+    Une los canonicos en una tabla plana de niveles con bin de profundidad y mes,
+    excluyendo las filas con `qf_contract ∈ {4, 9}` para no contaminar medianas ni MAD.
+    """
     frames: list[pl.DataFrame] = []
     wanted = ["estacion", "radial_id", "fecha", "profundidad_m", *VARIABLES]
     for path in canonical_paths:
@@ -117,9 +128,18 @@ def _collect_levels(canonical_paths: list[Path]) -> pl.DataFrame:
             df = pl.read_parquet(path)
         except Exception:
             continue
-        cols = {c: c for c in wanted if c in df.columns}
-        if "profundidad_m" not in cols:
+        if df.is_empty():
             continue
+        if "profundidad_m" not in df.columns and "pressure_dbar" in df.columns:
+            df = df.with_columns(pl.col("pressure_dbar").cast(pl.Float64, strict=False).alias("profundidad_m"))
+        if "profundidad_m" not in df.columns:
+            continue
+        if QF_CONTRACT_COL not in df.columns:
+            df, _ = apply_radial_contract_polars(df)
+        df = df.filter(~pl.col(QF_CONTRACT_COL).is_in([QARTOD_FAIL, QARTOD_MISSING]))
+        if df.is_empty():
+            continue
+        cols = {c: c for c in wanted if c in df.columns}
         sel = df.select(list(cols.values()))
         for missing in (c for c in wanted if c not in cols):
             dtype = pl.Utf8 if missing in ("estacion", "radial_id") else pl.Float64

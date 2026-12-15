@@ -58,6 +58,7 @@ from pipeline_runs import (
     PipelineViewerLoadResult,
     clean_parquet_cache_token,
     load_pipeline_viewer_data,
+    read_temporal_audit_dict,
     resolve_run_root_for_ui,
 )
 
@@ -176,7 +177,7 @@ def _load_radial_contract_mod() -> object:
     global _radial_contract_mod
     if _radial_contract_mod is not None:
         return _radial_contract_mod
-    _rc_path = _SRC_DIR / "ieo" / "validation" / "radial_contract.py"
+    _rc_path = _SRC_DIR / "ieo" / "validators" / "radial_contract.py"
     _rc_spec = importlib.util.spec_from_file_location("_ieo_streamlit_radial_contract", _rc_path)
     if _rc_spec is None or _rc_spec.loader is None:  # pragma: no cover
         raise ImportError(f"No se pudo cargar el contrato radial desde {_rc_path}")
@@ -185,6 +186,68 @@ def _load_radial_contract_mod() -> object:
     _rc_spec.loader.exec_module(_rc_mod)
     _radial_contract_mod = _rc_mod
     return _rc_mod
+
+
+def _load_temporal_audit_violations(
+    pipe_viewer: PipelineViewerLoadResult | None,
+    *,
+    radial_id: str | None,
+    station_id: int | None,
+    rc_mod: object,
+) -> list:
+    """Convierte alertas de ``temporal_audit.json`` (Nivel 2) en ``Violation`` sin bloquear gráficas."""
+    if pipe_viewer is None:
+        return []
+    payload = read_temporal_audit_dict(pipe_viewer.run_root)
+    if not payload:
+        return []
+    raw_alerts = payload.get("alerts")
+    if not isinstance(raw_alerts, list):
+        return []
+
+    sev_enum = rc_mod.ViolationSeverity  # type: ignore[attr-defined]
+    vio_cls = rc_mod.Violation  # type: ignore[attr-defined]
+    out: list = []
+    for item in raw_alerts:
+        if not isinstance(item, dict):
+            continue
+        a_rad = str(item.get("radial_id") or "").strip().lower()
+        if radial_id and a_rad and a_rad != "unknown" and a_rad != str(radial_id).strip().lower():
+            continue
+        if station_id is not None:
+            canon_st = item.get("estacion_canonica")
+            raw_st = item.get("station")
+            matched = False
+            if canon_st is not None:
+                try:
+                    matched = int(canon_st) == int(station_id)
+                except (TypeError, ValueError):
+                    matched = False
+            elif raw_st is not None:
+                try:
+                    matched = int(float(str(raw_st))) == int(station_id)
+                except (TypeError, ValueError):
+                    matched = False
+            if not matched:
+                continue
+
+        sev_raw = str(item.get("severity") or "WARNING").upper()
+        if sev_raw == "CRITICAL" and hasattr(sev_enum, "CRITICAL"):
+            sev = sev_enum.CRITICAL
+        elif sev_raw in ("ERROR", "CRITICAL"):
+            sev = sev_enum.ERROR
+        else:
+            sev = sev_enum.WARNING
+
+        out.append(
+            vio_cls(
+                severity=sev,
+                code=str(item.get("code") or "temporal_audit_alert"),
+                message=str(item.get("message") or ""),
+                details=dict(item),
+            )
+        )
+    return out
 
 
 # Metadatos de las variables del CSV: etiqueta legible y unidades para el gráfico.
@@ -548,10 +611,13 @@ def _render_investigator_highlights(
     )
 
     # ── Tarjetones de calidad del pipeline ─────────────────────────────────
-    # Violaciones de contrato
+    # Violaciones / alertas de coherencia temporal (temporal_audit.json)
     _rc_mod = _load_radial_contract_mod()
     vios = violations or []
-    n_err = len([v for v in vios if v.severity == _rc_mod.ViolationSeverity.ERROR])
+    _crit_sev = getattr(_rc_mod.ViolationSeverity, "CRITICAL", _rc_mod.ViolationSeverity.ERROR)
+    n_err = len(
+        [v for v in vios if v.severity in (_rc_mod.ViolationSeverity.ERROR, _crit_sev)]
+    )
     n_warn = len([v for v in vios if v.severity == _rc_mod.ViolationSeverity.WARNING])
     if n_err == 0 and n_warn == 0:
         vio_stat = "Sin incidencias"
@@ -587,16 +653,19 @@ def _render_investigator_highlights(
                 (df_anom_radial["estacion"] == int(station_id)).sum()
             )
         df_clean_viewer = getattr(pipe_viewer, "df_clean", None)
-        if df_clean_viewer is not None and "qc_flag" in getattr(df_clean_viewer, "columns", []):
+        _flag_col = (
+            "qf_contract"
+            if df_clean_viewer is not None and "qf_contract" in getattr(df_clean_viewer, "columns", [])
+            else ("qc_flag" if df_clean_viewer is not None and "qc_flag" in getattr(df_clean_viewer, "columns", []) else None)
+        )
+        if df_clean_viewer is not None and _flag_col is not None:
             df_clean_radial, _ = filter_dataframe_to_radial(
                 df_clean_viewer, radial_id, cnv_root=_cnv_root
             )
             if not df_clean_radial.empty:
                 _de_est = df_clean_radial["estacion"] == int(station_id)
-                # Flag 2 (sin evaluar) y Flag 3 (dudoso) de la escala IODE. Las corridas
-                # anteriores a este cambio usaban 0 en lugar de 2, así que se cuentan ambos.
-                n_unchecked_est = int((_de_est & df_clean_radial["qc_flag"].isin([0, 2])).sum())
-                n_suspect_est = int((_de_est & (df_clean_radial["qc_flag"] == 3)).sum())
+                n_unchecked_est = int((_de_est & df_clean_radial[_flag_col].isin([0, 2])).sum())
+                n_suspect_est = int((_de_est & (df_clean_radial[_flag_col] == 3)).sum())
 
     _partes = []
     if n_anom_est:
@@ -1128,97 +1197,19 @@ font-family:'JetBrains Mono',monospace;">Fuente <strong style="color:#E2EAF4;">{
             )
             return
 
-        # --- Contrato de datos radial (QC físico + serie mensual; antes de cualquier modelo) ---
-        vk = _rc.infer_variable_kind(str(col_value_resolved))
-        if "acronimo" in df_gijon.columns:
-            cast_keys_t: tuple[str, ...] = ("acronimo", col_estacion)
-            profile_df = df_gijon
-        elif "cast" in df_gijon.columns:
-            cast_keys_t = ("cast", col_estacion)
-            profile_df = df_gijon
-        else:
-            profile_df = df_gijon.copy()
-            profile_df["_perf_day"] = pd.to_datetime(profile_df[col_fecha], errors="coerce").dt.normalize()
-            cast_keys_t = ("_perf_day", col_estacion)
-
-        violations: list = []
-        if vk in ("temperature", "salinity"):
-            if vk == "temperature":
-                chk = profile_df.copy()
-                if str(col_value_resolved) != "temperatura_c":
-                    chk = chk.rename(columns={str(col_value_resolved): "temperatura_c"})
-                if str(col_prof) != "profundidad_m":
-                    chk = chk.rename(columns={str(col_prof): "profundidad_m"})
-                need = ["fecha", "estacion", "profundidad_m", "temperatura_c"]
-                if all(c in chk.columns for c in need):
-                    try:
-                        import polars as pl
-
-                        ex = [c for c in ("cast", "acronimo") if c in chk.columns]
-                        violations.extend(
-                            _rc.validate_canonical_ctd_polars(pl.from_pandas(chk[need + ex].copy()))
-                        )
-                    except Exception:
-                        violations.extend(
-                            _rc.validate_profile_dataframe(
-                                profile_df,
-                                col_prof=str(col_prof),
-                                col_value=str(col_value_resolved),
-                                col_estacion=col_estacion,
-                                cast_keys=cast_keys_t,
-                                variable_kind="temperature",
-                            )
-                        )
-                else:
-                    violations.extend(
-                        _rc.validate_profile_dataframe(
-                            profile_df,
-                            col_prof=str(col_prof),
-                            col_value=str(col_value_resolved),
-                            col_estacion=col_estacion,
-                            cast_keys=cast_keys_t,
-                            variable_kind="temperature",
-                        )
-                    )
-            else:
-                violations.extend(
-                    _rc.validate_profile_dataframe(
-                        profile_df,
-                        col_prof=str(col_prof),
-                        col_value=str(col_value_resolved),
-                        col_estacion=col_estacion,
-                        cast_keys=cast_keys_t,
-                        variable_kind="salinity",
-                    )
-                )
-            violations.extend(
-                _rc.validate_monthly_radial_series(
-                    df_monthly,
-                    col_fecha="fecha",
-                    col_val="valor_prof",
-                    col_estacion=col_estacion,
-                    variable_kind=vk,
-                )
-            )
-
-        errs = [v for v in violations if v.severity == _rc.ViolationSeverity.ERROR]
-        [v for v in violations if v.severity == _rc.ViolationSeverity.WARNING]
-
-        if errs:
-            st.error(
-                "**Contrato de datos radial:** se han detectado incumplimientos **ERROR**. "
-                "El gráfico no se muestra por defecto hasta revisión (datos no auditados)."
-            )
-            st.markdown(_rc.format_violations_markdown(errs))
-            unlock = st.checkbox(
-                "Solo diagnóstico interno: mostrar gráfico pese a errores del contrato",
-                value=False,
-                key=f"contract_unlock_err_{source_label}_{col_value_resolved}_{target_depth_m}{widget_key_suffix}",
-            )
-            if not unlock:
-                return
-
+        # --- Alertas metrológicas de Nivel 2 desde `temporal_audit.json` (sin bloquear gráficas a 5 m) ---
         selected = int(fixed_station)
+        vk = _rc.infer_variable_kind(str(col_value_resolved))
+        violations: list = (
+            _load_temporal_audit_violations(
+                pipe,
+                radial_id=radial_id,
+                station_id=selected,
+                rc_mod=_rc,
+            )
+            if vk == "temperature"
+            else []
+        )
         df_station = df_monthly[df_monthly[col_estacion] == int(selected)].copy()
         df_station["fecha"] = pd.to_datetime(df_station["fecha"], errors="coerce")
         df_station["valor_prof"] = pd.to_numeric(df_station["valor_prof"], errors="coerce")
@@ -1313,6 +1304,19 @@ font-family:'JetBrains Mono',monospace;">Fuente <strong style="color:#E2EAF4;">{
         )
 
         st.plotly_chart(res.fig, use_container_width=True)
+
+        if violations:
+            from viewer_presentation import render_alert_stream
+
+            _crit_s = getattr(_rc.ViolationSeverity, "CRITICAL", _rc.ViolationSeverity.ERROR)
+            _alert_lines = [
+                (
+                    "error" if v.severity in (_rc.ViolationSeverity.ERROR, _crit_s) else "warning",
+                    _rc.format_contract_warning_postchart(v),
+                )
+                for v in violations
+            ]
+            render_alert_stream(extra_lines=_alert_lines)
 
         # Hitos del investigador + tarjetones de calidad del pipeline
         _render_investigator_highlights(
