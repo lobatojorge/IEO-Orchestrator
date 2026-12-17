@@ -26,6 +26,7 @@ from ieo.catalog.radials import (
     RADIAL_ID_VIGO,
     identify_radial,
 )
+from ieo.io_handlers.cnv_header import parse_cnv_filename_meta
 
 CNV_CRUISE_LINE_RE = re.compile(r"^\*+\s*Cruise:\s*(.*)\s*$", re.IGNORECASE)
 CNV_LAT_LINE_RE = re.compile(r"^\*{2,}\s*Latitude:\s*(.*)\s*$", re.IGNORECASE)
@@ -41,8 +42,10 @@ _MONTH_PREFIX_RE = re.compile(
 )
 
 _PREFIX_TO_RADIAL: dict[str, str] = {
+    "c": RADIAL_ID_CUDILLERO,
     "g": RADIAL_ID_GIJON,
     "s": RADIAL_ID_SANTANDER,
+    "v": RADIAL_ID_VIGO,
 }
 
 # Topónimos asturianos / variantes en ``** Cruise:`` (clave = texto normalizado).
@@ -52,7 +55,7 @@ LOCALITY_ALIASES_ASTURIAN: dict[str, str] = {
 }
 
 _CRUISE_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    (RADIAL_ID_CUDILLERO, ("cudillero", "cuideiru", "radial cud", "rad. cud")),
+    (RADIAL_ID_CUDILLERO, ("cudillero", "cudi", "cuideiru", "radial cud", "rad. cud")),
     (RADIAL_ID_GIJON, ("gijon", "gijón", "gij\x95n", "xixon", "radial gij", "radial de gij", "jureva")),
     (RADIAL_ID_SANTANDER, ("santander", "santand", "sanatnder", "sanatander", "rad san", "radsan")),
     (RADIAL_ID_VIGO, ("vigo", "radial vi", "rad vi")),
@@ -90,50 +93,57 @@ class CnvRadialClassification:
     conflict_cruise_vs_geo: bool = False
 
 
+def _parse_single_coord_deg(raw: str, *, neg_hemispheres: tuple[str, ...], max_abs_deg: float) -> float | None:
+    """
+    Convierte una cadena de latitud o longitud a grados decimales.
+
+    Soporta:
+    - Coma decimal (``43 41,96 N``)
+    - Hemisferios ``S`` / ``W`` / ``O`` (Oeste)
+    - Grados negativos explícitos (``-6.15``, ``-6 09.0``)
+    - Formato compacto ``DDMM.MM`` / ``DDDMM.MM`` sin espacio (p. ej. ``4341.96`` → ``43.699333``, ``609.0`` → ``6.15``)
+    """
+    s = raw.strip().upper().replace(",", ".")
+    if not s:
+        return None
+    has_neg_hemi = any(h in s for h in neg_hemispheres)
+    cleaned = re.sub(r"[^0-9\.\-\+]", " ", s)
+    parts = cleaned.split()
+    try:
+        nums = [float(p) for p in parts[:3]]
+    except ValueError:
+        return None
+    if not nums:
+        return None
+
+    sign = -1.0 if nums[0] < 0 else 1.0
+    v0 = abs(nums[0])
+    if len(nums) == 1:
+        if v0 > max_abs_deg:
+            # Formato compacto DDMM.MM / DDDMM.MM (p. ej. 4341.96 -> 43° 41.96', 609.0 -> 6° 09.0')
+            whole_deg = int(v0 // 100.0)
+            minutes = v0 - whole_deg * 100.0
+            deg = whole_deg + minutes / 60.0
+        else:
+            deg = v0
+    else:
+        deg = v0 + abs(nums[1]) / 60.0
+        if len(nums) > 2:
+            deg += abs(nums[2]) / 3600.0
+
+    deg *= sign
+    if has_neg_hemi:
+        deg = -abs(deg)
+    return deg
+
+
 def _parse_lat_lon_deg(lat_str: str, lon_str: str) -> tuple[float | None, float | None]:
-    def lat_to_deg(s: str) -> float | None:
-        s = s.strip().upper()
-        if not s:
-            return None
-        s = re.sub(r"[^0-9A-Z\s\.\-+]", " ", s)
-        parts = s.replace("N", "").replace("S", "").split()
-        try:
-            nums = [float(p) for p in parts[:3]]
-        except ValueError:
-            return None
-        if not nums:
-            return None
-        deg = nums[0] + (nums[1] / 60.0 if len(nums) > 1 else 0.0)
-        if len(nums) > 2:
-            deg += nums[2] / 3600.0
-        if "S" in s:
-            deg = -deg
-        return deg
-
-    def lon_to_deg(s: str) -> float | None:
-        s = s.strip().upper()
-        if not s:
-            return None
-        s = re.sub(r"[^0-9A-Z\s\.\-+]", " ", s)
-        parts = s.replace("E", "").replace("W", "").split()
-        try:
-            nums = [float(p) for p in parts[:3]]
-        except ValueError:
-            return None
-        if not nums:
-            return None
-        deg = nums[0] + (nums[1] / 60.0 if len(nums) > 1 else 0.0)
-        if len(nums) > 2:
-            deg += nums[2] / 3600.0
-        if "W" in s:
-            deg = -deg
-        return deg
-
-    return lat_to_deg(lat_str), lon_to_deg(lon_str)
+    lat = _parse_single_coord_deg(lat_str, neg_hemispheres=("S",), max_abs_deg=90.0)
+    lon = _parse_single_coord_deg(lon_str, neg_hemispheres=("W", "O"), max_abs_deg=180.0)
+    return lat, lon
 
 
-
-def read_cnv_radial_hints(source: Path, *, max_header_lines: int = 200) -> CnvRadialHints:
+def read_cnv_radial_hints(source: Path, *, max_header_lines: int = 1000) -> CnvRadialHints:
     cruise = latitude = longitude = station_field = ""
     nmea_lat = nmea_lon = ""
     try:
@@ -164,10 +174,20 @@ def read_cnv_radial_hints(source: Path, *, max_header_lines: int = 200) -> CnvRa
                     station_field = m.group(1).strip()
     except OSError:
         pass
-    # Use ** Latitude/Longitude when available; fall back to * NMEA Latitude/Longitude
-    eff_lat = latitude if latitude else nmea_lat
-    eff_lon = longitude if longitude else nmea_lon
-    lat_d, lon_d = _parse_lat_lon_deg(eff_lat, eff_lon)
+    # Prioridad: * NMEA Latitude/Longitude (GPS) sobre ** Latitude/Longitude (tecleado a mano).
+    nmea_lat_d, nmea_lon_d = _parse_lat_lon_deg(nmea_lat, nmea_lon)
+    man_lat_d, man_lon_d = _parse_lat_lon_deg(latitude, longitude)
+
+    if nmea_lat_d is not None:
+        eff_lat, lat_d = nmea_lat, nmea_lat_d
+    else:
+        eff_lat, lat_d = latitude, man_lat_d
+
+    if nmea_lon_d is not None:
+        eff_lon, lon_d = nmea_lon, nmea_lon_d
+    else:
+        eff_lon, lon_d = longitude, man_lon_d
+
     return CnvRadialHints(
         cruise=cruise,
         latitude=eff_lat,
@@ -252,6 +272,13 @@ def _radial_from_filename(name: str) -> str | None:
 
     if stem.startswith(("gseprt", "gagort", "gago")):
         return RADIAL_ID_GIJON
+
+    meta = parse_cnv_filename_meta(stem)
+    if meta is not None:
+        if meta.radial_code and meta.radial_code in _PREFIX_TO_RADIAL:
+            return _PREFIX_TO_RADIAL[meta.radial_code]
+        if meta.era in ("2004-2012_std", "2004-2012_inv"):
+            return RADIAL_ID_CUDILLERO
 
     if lower.startswith("rcan"):
         return None
@@ -343,19 +370,19 @@ def classify_cnv_radial_detailed(source: Path) -> CnvRadialClassification:
         )
 
     if not hints.cruise.strip():
-        if file_rid:
+        if geo:
             return CnvRadialClassification(
-                radial_id=file_rid,
-                rule="filename",
+                radial_id=geo,
+                rule="geo",
                 campana_rcan=campana,
                 cruise_radial=None,
                 geo_radial=geo,
                 conflict_cruise_vs_geo=False,
             )
-        if geo:
+        if file_rid:
             return CnvRadialClassification(
-                radial_id=geo,
-                rule="geo",
+                radial_id=file_rid,
+                rule="filename",
                 campana_rcan=campana,
                 cruise_radial=None,
                 geo_radial=geo,
@@ -448,7 +475,8 @@ def radial_id_from_source_reference(
         return None
     leaf = Path(name).name
     if cnv_root is not None and cnv_root.is_dir():
-        hits = sorted(cnv_root.rglob(leaf))
+        leaf_l = leaf.lower()
+        hits = sorted(p for p in cnv_root.rglob("*") if p.is_file() and p.name.lower() == leaf_l)
         if hits:
             return classify_cnv_radial(hits[0])
     return classify_cnv_radial(Path(leaf))

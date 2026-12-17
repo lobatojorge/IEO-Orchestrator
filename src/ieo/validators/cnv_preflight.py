@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 from ieo.execution.data_paths import cnv_dir, cnv_file_label_under_root
 from ieo.io_handlers.cnv_header import (
+    parse_cnv_column_names_from_path,
     parse_cnv_start_time_iso_from_path,
     parse_cnv_station_number_from_path,
 )
@@ -23,13 +24,14 @@ from ieo.io_handlers.cnv_radial import classify_cnv_radial_detailed
 from ieo.validators.ingest_gate import evaluate_file
 
 ScanMode = Literal["non_year_shards", "all"]
+_SALINITY_COLS = frozenset({"salinidad_psu", "salinidad", "salinity", "sal", "sal00", "sal11"})
 
 
 def _iter_cnv_paths(project_root: Path) -> list[Path]:
     root = cnv_dir(project_root)
     if not root.is_dir():
         return []
-    return sorted(root.rglob("*.cnv"))
+    return sorted(p for p in root.rglob("*") if p.is_file() and p.suffix.lower() == ".cnv")
 
 
 def _filter_paths(
@@ -117,6 +119,8 @@ def run_cnv_preflight(
                 "gate_reason_counts": Counter(),
                 "n_conflict_cruise_vs_geo": 0,
                 "n_sin_start_time": 0,
+                "n_sin_station": 0,
+                "n_sin_salinity": 0,
             }
         blk = by_folder[folder]
         blk["n_files"] += 1
@@ -127,7 +131,7 @@ def run_cnv_preflight(
         if det.conflict_cruise_vs_geo:
             blk["n_conflict_cruise_vs_geo"] += 1
 
-        gate = evaluate_file(p, project_root=project_root)
+        gate = evaluate_file(p, project_root=project_root, quarantine=False)
         if gate.accepted:
             blk["n_gate_ok"] += 1
         else:
@@ -141,6 +145,14 @@ def run_cnv_preflight(
             blk["n_sin_start_time"] += 1
 
         stn = parse_cnv_station_number_from_path(p)
+        if stn is None:
+            blk["n_sin_station"] += 1
+
+        cols_hdr = parse_cnv_column_names_from_path(p) or []
+        has_salinity = bool(_SALINITY_COLS & set(cols_hdr))
+        if not has_salinity:
+            blk["n_sin_salinity"] += 1
+
         label = cnv_file_label_under_root(cnv_root, p)
 
         issues: list[str] = []
@@ -150,6 +162,12 @@ def run_cnv_preflight(
             issues.append("radial_id=desconocida")
         if det.conflict_cruise_vs_geo:
             issues.append("conflicto Cruise vs. geo")
+        if st_iso is None:
+            issues.append("sin_start_time")
+        if stn is None:
+            issues.append("sin_station")
+        if not has_salinity:
+            issues.append("sin_salinity")
 
         if len(dubious) < max_dubious and issues:
             dubious.append(

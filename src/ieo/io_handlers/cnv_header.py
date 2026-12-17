@@ -15,6 +15,7 @@ preferida es la carpeta ``YYYY/`` o el sufijo del nombre de fichero (``apr94``, 
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 # ``# name 0 = prSM: ...`` o ``# name 2 = c0S/m: ...``
@@ -57,17 +58,127 @@ _STATION_FOLDER_RE = re.compile(r"[Ss]t[\.\s_]?(\d+)", re.IGNORECASE)
 _STATION_FILE_RE = re.compile(r"[Ss]t[Cc\s_]?(\d+)", re.IGNORECASE)
 
 _MONTH_TOKEN = (
-    r"jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|ene|abr|ago|dic"
+    r"jan|feb|mar|apr|may|jun|jul|aug|sept|sep|oct|nov|dec|ene|abr|agos|ago|dic"
 )
 
-# ``apr94``, ``aug93`` al inicio; ``gnov105`` → ``nov`` + ``05`` al final (prefijo radial ``g``)
-_FILENAME_MONTH_YEAR_SUFFIX_RE = re.compile(
-    rf"(?:{_MONTH_TOKEN})(\d{{2}})$",
+_PATH_SEGMENT_YEAR_RE = re.compile(r"^(?:cnv[_-]?)?(19\d{2}|20\d{2})$", re.IGNORECASE)
+
+# Cascada de 4 regex por eras (Fase 2, de más específica a más general).
+_ERA_2018_RCAN_RE = re.compile(
+    r"^r(?:ad)?can(?P<yyyy>\d{4})(?P<mm>\d{2})(?P<dd>\d{2})?"
+    r"st(?P<rad>[a-z])(?P<st>\d+)cast?(?P<cast>\d+)",
+    re.IGNORECASE,
+)
+_ERA_2013_2017_PREFIJO_RE = re.compile(
+    rf"^(?P<rad>[cgsv])(?P<mon>{_MONTH_TOKEN})(?P<st>\d)(?P<bis>bis)?(?P<yy>\d{{2}})",
+    re.IGNORECASE,
+)
+_ERA_2004_2012_STD_RE = re.compile(
+    rf"^(?P<mon>{_MONTH_TOKEN})(?:(?P<yyyy>19\d{{2}}|20\d{{2}})|(?P<yy>\d{{2}}))e(?P<st>\d+)",
+    re.IGNORECASE,
+)
+_ERA_2004_2012_INV_RE = re.compile(
+    rf"^e(?P<st>\d+)(?P<mon>{_MONTH_TOKEN})(?:(?P<yyyy>19\d{{2}}|20\d{{2}})|(?P<yy>\d{{2}}))",
     re.IGNORECASE,
 )
 
-# Sufijo solo numérico si no hubo mes: ``foo99.cnv`` raro
-_FILENAME_TAIL_YEAR_RE = re.compile(r"(\d{2})$")
+# Respaldo legado pre-2004 (``apr94``, ``aug93``)
+_FILENAME_RCAN_YEAR_RE = re.compile(r"^r(?:ad)?can(?P<yyyy>\d{4})", re.IGNORECASE)
+_FILENAME_MONTH_YEAR_RE = re.compile(
+    rf"(?:{_MONTH_TOKEN})(?:(?P<st>\d)(?:bis)?)?(?:(?P<yyyy>19\d{{2}}|20\d{{2}})|(?P<yy>\d{{2}}))(?:e\d+|rt)?$",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class CnvFilenameMeta:
+    """Metadatos extraídos del nombre de fichero ``.cnv`` mediante la cascada por eras."""
+
+    era: str
+    radial_code: str | None = None
+    year: int | None = None
+    month: int | None = None
+    day: int | None = None
+    station: int | None = None
+    cast: int | None = None
+    is_bis: bool = False
+
+
+def parse_cnv_filename_meta(stem_or_name: str) -> CnvFilenameMeta | None:
+    """
+    Extrae radial, año/mes, estación y lance desde el nombre de fichero usando
+    la cascada de 4 regex por eras:
+      1. ``2018+_rcan``
+      2. ``2013-2017_prefijo`` (permite ``bis`` y sufijos como ``rt``)
+      3. ``2004-2012_std`` (``ago09e2``)
+      4. ``2004-2012_inv`` (``e2dic09``)
+    """
+    stem = Path(stem_or_name).stem.lower().strip()
+    if not stem:
+        return None
+
+    m = _ERA_2018_RCAN_RE.match(stem)
+    if m:
+        yyyy = int(m.group("yyyy"))
+        mm = int(m.group("mm"))
+        dd = int(m.group("dd")) if m.group("dd") else None
+        if 1950 <= yyyy <= 2035 and 1 <= mm <= 12:
+            return CnvFilenameMeta(
+                era="2018+_rcan",
+                radial_code=m.group("rad").lower(),
+                year=yyyy,
+                month=mm,
+                day=dd,
+                station=int(m.group("st")),
+                cast=int(m.group("cast")),
+            )
+
+    m = _ERA_2013_2017_PREFIJO_RE.match(stem)
+    if m:
+        mon = _MONTHS.get(m.group("mon").lower()[:3])
+        yy = _two_digit_year_to_full(int(m.group("yy")))
+        return CnvFilenameMeta(
+            era="2013-2017_prefijo",
+            radial_code=m.group("rad").lower(),
+            year=yy,
+            month=mon,
+            station=int(m.group("st")),
+            is_bis=bool(m.group("bis")),
+        )
+
+    m = _ERA_2004_2012_STD_RE.match(stem)
+    if m:
+        mon = _MONTHS.get(m.group("mon").lower()[:3])
+        yy = (
+            int(m.group("yyyy"))
+            if m.group("yyyy")
+            else _two_digit_year_to_full(int(m.group("yy")))
+        )
+        return CnvFilenameMeta(
+            era="2004-2012_std",
+            radial_code=None,
+            year=yy,
+            month=mon,
+            station=int(m.group("st")),
+        )
+
+    m = _ERA_2004_2012_INV_RE.match(stem)
+    if m:
+        mon = _MONTHS.get(m.group("mon").lower()[:3])
+        yy = (
+            int(m.group("yyyy"))
+            if m.group("yyyy")
+            else _two_digit_year_to_full(int(m.group("yy")))
+        )
+        return CnvFilenameMeta(
+            era="2004-2012_inv",
+            radial_code=None,
+            year=yy,
+            month=mon,
+            station=int(m.group("st")),
+        )
+
+    return None
 
 
 def _two_digit_year_to_full(y2: int) -> int:
@@ -75,12 +186,34 @@ def _two_digit_year_to_full(y2: int) -> int:
     return y2 + 1900 if y2 >= 80 else y2 + 2000
 
 
-def year_from_path_segments(source: Path) -> int | None:
-    """Primer segmento ``YYYY`` (1950–2035) en la ruta relativa bajo ``data/cnv``."""
+def _relative_parts_under_data_root(source: Path, *, raw_root: Path | None = None) -> tuple[str, ...]:
+    """Segmentos relativos bajo ``data/raw/`` (o ``raw_root`` explícito, con respaldo ``data/cnv/``)."""
+    resolved = source.resolve()
+    if raw_root is not None:
+        try:
+            return resolved.relative_to(raw_root.resolve()).parts
+        except ValueError:
+            return ()
+    parts = resolved.parts
+    lower = [p.lower() for p in parts]
+    for root_name in ("raw", "cnv"):
+        for idx in range(len(lower) - 1):
+            if lower[idx] == "data" and lower[idx + 1] == root_name:
+                return parts[idx + 2 :]
+    return ()
+
+
+def year_from_path_segments(source: Path, *, raw_root: Path | None = None) -> int | None:
+    """
+    Primer segmento ``YYYY`` o ``cnv_YYYY`` / ``CNV-YYYY`` (1950–2035) en la ruta relativa
+    bajo ``data/raw/`` (o ``data/cnv/``), ignorando rangos como ``Cudillero_2013-23``.
+    """
     try:
-        for part in source.resolve().parts:
-            if len(part) == 4 and part.isdigit():
-                y = int(part)
+        rel_parts = _relative_parts_under_data_root(source, raw_root=raw_root)
+        for part in rel_parts[:-1]:
+            m_seg = _PATH_SEGMENT_YEAR_RE.match(part.strip())
+            if m_seg:
+                y = int(m_seg.group(1))
                 if 1950 <= y <= 2035:
                     return y
     except (OSError, ValueError):
@@ -89,16 +222,23 @@ def year_from_path_segments(source: Path) -> int | None:
 
 
 def year_from_filename_stem(stem: str) -> int | None:
-    """Año desde nombre de fichero: ``apr94`` → 1994, ``gnov105`` → 2005, ``cnov117`` → 2017."""
+    """Año desde nombre de fichero con patrones explícitos (sin fallback ciego ``(\\d{2})$``)."""
+    meta = parse_cnv_filename_meta(stem)
+    if meta is not None and meta.year is not None:
+        return meta.year
     s = stem.lower().strip()
     if not s:
         return None
-    m = _FILENAME_MONTH_YEAR_SUFFIX_RE.search(s)
+    m_rcan = _FILENAME_RCAN_YEAR_RE.match(s)
+    if m_rcan:
+        y = int(m_rcan.group("yyyy"))
+        if 1950 <= y <= 2035:
+            return y
+    m = _FILENAME_MONTH_YEAR_RE.search(s)
     if m:
-        return _two_digit_year_to_full(int(m.group(1)))
-    m_tail = _FILENAME_TAIL_YEAR_RE.search(s)
-    if m_tail:
-        return _two_digit_year_to_full(int(m_tail.group(1)))
+        if m.group("yyyy"):
+            return int(m.group("yyyy"))
+        return _two_digit_year_to_full(int(m.group("yy")))
     return None
 
 
@@ -235,7 +375,7 @@ def parse_cnv_start_time_iso_from_path(source: Path, *, max_header_lines: int = 
         return None
 
 
-def parse_cnv_station_number_from_path(source: Path, *, max_header_lines: int = 200) -> int | None:
+def parse_cnv_station_number_from_path(source: Path, *, max_header_lines: int = 1000) -> int | None:
     """Número de estación desde ``** Station:   N`` en cabecera SBE."""
     try:
         with source.open(encoding="latin-1", errors="replace") as fh:
@@ -266,7 +406,10 @@ def parse_station_from_folder_name(source: Path) -> int | None:
 
 
 def parse_station_from_filename(source: Path) -> int | None:
-    """Estación desde nombre (``rcan202510stc3cast018.cnv`` → 3)."""
+    """Estación desde nombre (cascada por eras + respaldo ``st[C]N``)."""
+    meta = parse_cnv_filename_meta(source.stem)
+    if meta is not None and meta.station is not None:
+        return meta.station
     m = _STATION_FILE_RE.search(source.name)
     if m:
         return int(m.group(1))

@@ -33,7 +33,7 @@ Se adopta la escala estándar **QARTOD** (U.S. IOOS, 2020):
 | **`2`** | `NOT_EVALUATED` | Intacto | **Entra** (p. ej. bordes de perfil en pruebas de tres puntos). |
 | **`3`** | `SUSPECT` (Sospechoso) | Intacto | **Entra** conservando su bandera para evaluación contextual y multivariante. |
 | **`4`** | `FAIL` (Fallo duro) | Intacto | **Excluido** del `.fit()` y de las medianas/$\text{MAD}$ de `train` para no contaminar la climatología; retenido en el Parquet para trazabilidad y comparativa de 3 vías. |
-| **`9`** | `MISSING` (`NaN`) | Intacto | **Excluido** de `iforest_v2.py`. |
+| **`9`** | `MISSING` (`NaN`) | Intacto | **Excluido** si T o S no son finitas. Un tramo de 2 dbar con T y S finitas que hereda `9` tras `regrid_to_2dbar` **se conserva** (`docs/IF.md` §2.2). |
 
 ### Regla de agregación (`qf_contract`)
 Para cada fila, `qf_contract` se calcula como el valor máximo entre las 5 pruebas individuales (`qf_pressure`, `qf_gross_range`, `qf_flatline`, `qf_density`, `qf_spike`) siguiendo la prioridad:

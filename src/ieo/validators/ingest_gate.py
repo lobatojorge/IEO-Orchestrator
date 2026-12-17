@@ -24,20 +24,20 @@ from ieo.io_handlers.cnv_header import (
 # Columnas en cabecera SBE (minúsculas tras parseo)
 _TEMP_CANDIDATES = {
     "temperatura_c", "temperatura", "temp", "temperature",
-    "t090c", "t068", "t068c", "tv290c", "ts068", "potemp068", "potemp068c",
+    "t090c", "t190c", "t068", "t068c", "tv290c", "ts068", "potemp068", "potemp068c",
 }
 _PROF_CANDIDATES = {
     "profundidad_m", "profundidad", "depth", "dep", "depsm", "deps", "dep_sm",
-    "prdm", "prdm [m]", "prsm", "prsm [db]",
+    "pressure_dbar", "pressure", "presion_dbar", "presion",
+    "prdm", "prdm [db]", "prdm [m]", "prsm", "prsm [db]", "prm",
     # Presión en psi (``prSE``) solo si no hay profundidad en metros
     "prse",
     "press",
     "pr",
-    "sigma0", "sigma-theta", "sigma_theta",
 }
 _TIME_COL_CANDIDATES = {
     "fecha", "date", "datetime", "time", "timestamp",
-    "timej", "timejv2", "time_s",
+    "timej", "timejv2", "time_s", "times",
 }
 
 _ACCEPTED_EXTENSIONS = {".cnv"}
@@ -50,7 +50,12 @@ class GateResult:
     quarantine_path: Path | None = None
 
 
-def evaluate_file(source: Path, *, project_root: Path) -> GateResult:
+def evaluate_file(
+    source: Path,
+    *,
+    project_root: Path,
+    quarantine: bool = False,
+) -> GateResult:
     reasons: list[str] = []
 
     if not source.exists():
@@ -67,7 +72,11 @@ def evaluate_file(source: Path, *, project_root: Path) -> GateResult:
         reasons.append("El fichero está vacío (0 bytes).")
 
     if reasons:
-        return _quarantine(source, project_root=project_root, reasons=reasons)
+        return (
+            _quarantine(source, project_root=project_root, reasons=reasons)
+            if quarantine
+            else GateResult(accepted=False, reasons=reasons)
+        )
 
     cols = parse_cnv_column_names_from_path(source)
     if cols is None:
@@ -75,7 +84,11 @@ def evaluate_file(source: Path, *, project_root: Path) -> GateResult:
             "No se pudieron detectar columnas en la cabecera "
             "(¿formato distinto a SeaBird # name N = var: …?)."
         )
-        return _quarantine(source, project_root=project_root, reasons=reasons)
+        return (
+            _quarantine(source, project_root=project_root, reasons=reasons)
+            if quarantine
+            else GateResult(accepted=False, reasons=reasons)
+        )
 
     col_set = set(cols)
 
@@ -84,7 +97,7 @@ def evaluate_file(source: Path, *, project_root: Path) -> GateResult:
             col_set
             & (
                 _TEMP_CANDIDATES
-                | {"c0s/m", "c1s/m", "sal00", "salinity", "sal"}
+                | {"c0s/m", "c1s/m", "sal00", "sal11", "salinity", "sal"}
             )
         )
         aux = {"par", "spar", "fls", "oxygen", "oxymg", "sbeoxymg", "sbeoxymol"} & col_set
@@ -112,7 +125,11 @@ def evaluate_file(source: Path, *, project_root: Path) -> GateResult:
         )
 
     if reasons:
-        return _quarantine(source, project_root=project_root, reasons=reasons)
+        return (
+            _quarantine(source, project_root=project_root, reasons=reasons)
+            if quarantine
+            else GateResult(accepted=False, reasons=reasons)
+        )
 
     return GateResult(accepted=True)
 

@@ -19,6 +19,7 @@ CLEAN_PARQUET_REL = Path("data") / "perfiles_all.ctd_clean.parquet"
 ANOM_PARQUET_REL = Path("data") / "perfiles_all.ctd_anomalies.parquet"
 PROVENANCE_REL = Path("provenance.json")
 TEMPORAL_AUDIT_REL = Path("temporal_audit.json")
+IFOREST_V2_REL = Path("iforest_v2")
 LATEST_SENTINEL = "__latest__"
 
 
@@ -88,6 +89,29 @@ def read_provenance_dict(run_root: Path) -> dict[str, Any] | None:
     try:
         return json.loads(prov.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
+        return None
+
+
+def read_iforest_v2_summary(run_root: Path) -> dict[str, Any] | None:
+    """Lee ``iforest_v2/iforest_v2_summary.json`` (lo escribe ``ieo.monitoring.iforest_v2``) si existe."""
+    p = run_root / IFOREST_V2_REL / "iforest_v2_summary.json"
+    if not p.is_file():
+        return None
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def read_iforest_v2_top_casts(run_root: Path, variant: str = "4d") -> pd.DataFrame | None:
+    """Lances de test con peor ``decision_function`` (``audit_top15_casts_<variante>.csv``)."""
+    p = run_root / IFOREST_V2_REL / f"audit_top15_casts_{variant}.csv"
+    if not p.is_file():
+        return None
+    try:
+        return pd.read_csv(p)
+    except (OSError, ValueError):
         return None
 
 

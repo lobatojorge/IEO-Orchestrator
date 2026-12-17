@@ -11,7 +11,10 @@ Formato típico IEO (SBE 19/25, SeaSoft)
 
 from __future__ import annotations
 
+import contextlib
 import json
+import math
+import re
 from pathlib import Path
 
 import polars as pl
@@ -29,11 +32,41 @@ from ieo.io_handlers.cnv_header import (
 )
 from ieo.io_handlers.cnv_radial import classify_cnv_radial, read_cnv_radial_hints
 
+CNV_BAD_FLAG_RE = re.compile(
+    r"^#\s*bad_flag\s*=\s*([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)",
+    re.IGNORECASE,
+)
 
-def _parse_cnv_header(lines: list[str]) -> tuple[list[str], str | None, int]:
+# Columnas candidatas para localizar el máximo de presión y recortar al downcast.
+_DOWNCAST_COL_CANDIDATES: tuple[str, ...] = (
+    "pressure_dbar",
+    "pressure",
+    "presion_dbar",
+    "presion",
+    "prdm",
+    "prdm [db]",
+    "prdm [m]",
+    "prsm",
+    "prsm [db]",
+    "prm",
+    "press",
+    "pr",
+    "prse",
+    "profundidad_m",
+    "profundidad",
+    "depth",
+    "depsm",
+    "deps",
+    "dep_sm",
+    "dep",
+)
+
+
+def _parse_cnv_header(lines: list[str]) -> tuple[list[str], str | None, int, float | None]:
     col_names: list[str] = []
     start_time_iso: str | None = None
     data_start_line = 0
+    bad_flag: float | None = None
 
     for i, line in enumerate(lines):
         stripped = line.strip()
@@ -49,8 +82,46 @@ def _parse_cnv_header(lines: list[str]) -> tuple[list[str], str | None, int]:
         m_time = CNV_START_TIME_RE.search(stripped)
         if m_time and start_time_iso is None:
             start_time_iso = _start_time_iso_from_match(m_time)
+            continue
 
-    return col_names, start_time_iso, data_start_line
+        m_bf = CNV_BAD_FLAG_RE.match(stripped)
+        if m_bf and bad_flag is None:
+            with contextlib.suppress(ValueError):
+                bad_flag = float(m_bf.group(1))
+
+    return col_names, start_time_iso, data_start_line, bad_flag
+
+
+def _is_bad_flag(val: float, bad_flag: float | None) -> bool:
+    if bad_flag is None or not math.isfinite(val):
+        return False
+    return math.isclose(val, bad_flag, rel_tol=1e-5, abs_tol=1e-30)
+
+
+def _trim_to_downcast(rows: list[list[float]], col_names: list[str]) -> list[list[float]]:
+    """Recorta las filas al downcast (hasta el índice del primer máximo de presión/profundidad)."""
+    if len(rows) <= 1:
+        return rows
+    p_idx: int | None = None
+    for cand in _DOWNCAST_COL_CANDIDATES:
+        if cand in col_names:
+            p_idx = col_names.index(cand)
+            break
+    if p_idx is None:
+        return rows
+
+    max_val: float | None = None
+    max_row_idx: int | None = None
+    for idx, row in enumerate(rows):
+        pv = row[p_idx]
+        if not math.isfinite(pv):
+            continue
+        if max_val is None or pv > max_val:
+            max_val = pv
+            max_row_idx = idx
+    if max_row_idx is None:
+        return rows
+    return rows[: max_row_idx + 1]
 
 
 class CnvReader:
@@ -62,7 +133,7 @@ class CnvReader:
         raw_text = source.read_text(encoding="latin-1", errors="replace")
         all_lines = raw_text.splitlines()
 
-        col_names, start_time_iso, data_start_line = _parse_cnv_header(all_lines)
+        col_names, start_time_iso, data_start_line, bad_flag = _parse_cnv_header(all_lines)
         if start_time_iso is None:
             start_time_iso = parse_cnv_start_time_iso_from_path(source)
 
@@ -84,7 +155,10 @@ class CnvReader:
             if not stripped or stripped.startswith("*"):
                 continue
             try:
-                values = [float(v) for v in stripped.split()]
+                values = [
+                    float("nan") if _is_bad_flag(fv, bad_flag) else fv
+                    for fv in (float(v) for v in stripped.split())
+                ]
             except ValueError:
                 continue
             while len(values) < len(col_names):
@@ -93,6 +167,8 @@ class CnvReader:
 
         if not rows:
             raise ValueError(f"El fichero {source.name} no contiene filas de datos válidas.")
+
+        rows = _trim_to_downcast(rows, col_names)
 
         df = pl.DataFrame(
             {name: [row[i] for row in rows] for i, name in enumerate(col_names)},

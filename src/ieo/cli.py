@@ -37,7 +37,6 @@ from ieo.monitoring.hitl import (
 )
 from ieo.pipelines.cache import (
     build_stem_to_source_key,
-    entry_matches_file,
     incremental_enabled,
     load_manifest,
     publish_canonical_to_cache,
@@ -45,7 +44,6 @@ from ieo.pipelines.cache import (
     qc_config_fingerprint,
     resolve_file_sha256,
     save_manifest,
-    try_copy_cached_canonical,
     try_copy_cached_qc_triplet,
 )
 from ieo.pipelines.climatology import (
@@ -59,9 +57,11 @@ from ieo.pipelines.env import (
     allowed_pipeline_radials_csv,
     resolve_pipeline_scope,
 )
+from ieo.pipelines.ingest_manifest import assign_canonical_cast_ids_and_deduplicate
 from ieo.pipelines.qc import run_qc_batch
 from ieo.pipelines.split import split_canonical_paths_chronological
 from ieo.pipelines.transform import PipelineConfig, ReaderFactory, build_canonical_lazyframe
+from ieo.pipelines.vertical_regrid import regrid_to_2dbar
 from ieo.reports.console_progress import ProgressBar
 from ieo.reports.console_run import PipelineConsole
 from ieo.reports.html_report import StepReport, write_step_report
@@ -71,8 +71,10 @@ from ieo.validators.cnv_preflight import run_cnv_preflight
 from ieo.validators.ingest_gate import evaluate_file
 from ieo.validators.radial_contract import (
     QF_CONTRACT_COL,
+    ViolationSeverity,
     apply_radial_contract_polars,
     evaluate_temporal_audit,
+    validate_canonical_ctd_polars,
 )
 
 
@@ -313,6 +315,94 @@ def _lazy_concat_parquets(paths: list[Path], out: Path) -> None:
         pl.concat([pl.scan_parquet(p) for p in paths], how="diagonal").collect().write_parquet(out)
 
 
+def _harmonize_post_contract_to_2dbar(df_native: Any, *, run_id: str) -> Any:
+    """
+    Armoniza un perfil post-contrato a la malla común de 2 dbar preservando el esquema
+    requerido por Isolation Forest y por el visor histórico Streamlit (``run_id``, ``row_id``
+    y ``profundidad_m`` derivada cuando el tramo solo contenía celdas excluidas).
+    """
+    import numpy as np
+    import polars as pl
+
+    df_2d = regrid_to_2dbar(df_native)
+    if df_2d.is_empty():
+        return (
+            df_2d.with_columns(pl.lit(run_id, dtype=pl.Utf8).alias("run_id"))
+            .drop("row_id", strict=False)
+            .with_row_index(name="row_id", offset=0)
+        )
+
+    if "profundidad_m" in df_2d.columns and "pressure_dbar" in df_2d.columns:
+        z_arr = df_2d["profundidad_m"].cast(pl.Float64, strict=False).to_numpy().copy()
+        missing_z = ~np.isfinite(z_arr)
+        if bool(missing_z.any()):
+            p_arr = df_2d["pressure_dbar"].cast(pl.Float64, strict=False).to_numpy()
+            lat_arr = (
+                df_2d["lat_deg"].cast(pl.Float64, strict=False).fill_null(43.7).to_numpy()
+                if "lat_deg" in df_2d.columns
+                else np.full(df_2d.height, 43.7, dtype=float)
+            )
+            ok = missing_z & np.isfinite(p_arr) & np.isfinite(lat_arr)
+            if bool(ok.any()):
+                try:
+                    import gsw  # type: ignore[import-untyped]
+
+                    z_arr[ok] = -gsw.z_from_p(p_arr[ok], lat_arr[ok])
+                except ImportError:
+                    z_arr[ok] = p_arr[ok]
+                df_2d = df_2d.with_columns(
+                    pl.Series(
+                        "profundidad_m",
+                        [float(v) if np.isfinite(v) else None for v in z_arr.tolist()],
+                        dtype=pl.Float64,
+                    )
+                )
+
+    return (
+        df_2d.with_columns(pl.lit(run_id, dtype=pl.Utf8).alias("run_id"))
+        .drop("row_id", strict=False)
+        .with_row_index(name="row_id", offset=0)
+    )
+
+
+def _merge_native_flag4_into_anomalies(
+    *,
+    anom_parquet: Path,
+    df_native_flag4: Any,
+) -> int:
+    """
+    Asegura que los niveles condenados con ``qf_contract == 4`` en resolución nativa queden
+    registrados en ``*.ctd_anomalies.parquet`` con sus valores originales de T/S para el visor.
+    """
+    import polars as pl
+
+    if df_native_flag4.is_empty():
+        if anom_parquet.is_file():
+            return int(pl.read_parquet(anom_parquet).height)
+        return 0
+
+    native_anom = df_native_flag4.with_columns(
+        [
+            pl.lit(None, dtype=pl.Float64).alias("anomaly_score"),
+            pl.lit(4, dtype=pl.Int8).alias("qc_flag"),
+            pl.lit("physical_contract_native", dtype=pl.Utf8).alias("qc_reason"),
+        ]
+    )
+    if anom_parquet.is_file():
+        existing = pl.read_parquet(anom_parquet)
+        if not existing.is_empty():
+            merged = pl.concat([existing, native_anom], how="diagonal_relaxed")
+            dedup_subset = [
+                c for c in ("cast_id", "source_file", "pressure_dbar", "temperatura_c") if c in merged.columns
+            ]
+            if dedup_subset:
+                merged = merged.unique(subset=dedup_subset, keep="first", maintain_order=True)
+            merged.write_parquet(anom_parquet)
+            return int(merged.height)
+    native_anom.write_parquet(anom_parquet)
+    return int(native_anom.height)
+
+
 def _consolidate_anomaly_parquets(*, run_data_dir: Path, clean_paths: list[Path]) -> Path | None:
     """Escribe ``perfiles_all.ctd_anomalies.parquet`` alineado con los clean consolidados."""
     if not clean_paths:
@@ -362,6 +452,45 @@ def _detect_sources(project_root: Path) -> list[Path]:
         return []
     all_files = cnv_d.rglob("*")
     return sorted([f for f in all_files if f.is_file() and f.suffix.lower() == ".cnv"])
+
+
+def _run_iforest_v2_step(
+    run_root: Path,
+    *,
+    console: Any,
+    artifacts: dict[str, str],
+    steps_ok: list[str],
+    steps_failed: list[str],
+) -> None:
+    """
+    Paso opcional ``04_iforest_v2`` (Cudillero E2, ``docs/IF.md``). Nunca hace fallar el pipeline.
+
+    ``IEO_IFOREST_V2``: ``4d`` (por defecto: linea base), ``compare`` (4D y 6D mas banco sintetico y casos
+    reales; tarda mas) u ``off``. Si el run no tiene lances de E2 desde 2004 se omite con un aviso.
+    """
+    mode = (os.environ.get("IEO_IFOREST_V2") or "4d").strip().lower()
+    if mode in {"off", "0", "false", "no"}:
+        return
+    from ieo.monitoring.iforest_v2 import NoStationDataError
+    from ieo.monitoring.iforest_v2 import run_pipeline as run_iforest_v2
+
+    compare = mode == "compare"
+    try:
+        run_iforest_v2(
+            run_root,
+            variants_to_run=("4d", "6d") if compare else ("4d",),
+            benchmark=compare,
+        )
+    except NoStationDataError as exc:
+        console.step_warn(f"04 · Isolation Forest v2 omitido: {exc}")
+        return
+    except Exception as exc:
+        console.step_warn(f"04 · Isolation Forest v2 fallo: {type(exc).__name__}: {exc}")
+        steps_failed.append("04_iforest_v2")
+        return
+    artifacts["iforest_v2_summary"] = str(run_root / "iforest_v2" / "iforest_v2_summary.json")
+    steps_ok.append("04_iforest_v2")
+    console.step_done("04 · Isolation Forest v2", f"modo {'4D+6D' if compare else '4D'}: iforest_v2/")
 
 
 def run_pipeline(*, project_root: Path) -> int:
@@ -562,7 +691,7 @@ def _run_pipeline_impl(
     n_gate = len(gate_candidates)
     for gi, candidate in enumerate(gate_candidates, start=1):
         gate_progress.update(gi, n_gate, "00 · Control previo")
-        gate = evaluate_file(candidate, project_root=project_root)
+        gate = evaluate_file(candidate, project_root=project_root, quarantine=True)
         if gate.accepted:
             sources.append(candidate)
             continue
@@ -686,74 +815,38 @@ def _run_pipeline_impl(
 
     manifest = load_manifest(project_root)
     source_labels = {src: cnv_file_label_under_root(cnv_root, src) for src in sources}
+    key_to_source = {label: src for src, label in source_labels.items()}
     stem_to_key = build_stem_to_source_key(sources, cnv_root, source_labels)
 
     # Lectores (solo .cnv vía CnvReader en el flujo actual)
     factory = ReaderFactory(cnv=CnvReader())
     config = PipelineConfig()
 
-    # Ingesta y artefacto canónico por cada source
-    canonical_paths: list[Path] = []
+    # 1) CnvReader.read() -> normalize_ctd_columns() por cada fichero aceptado
+    import polars as pl
+
+    norm_frames: list[pl.DataFrame] = []
     n_sources = len(sources)
     for idx, src in enumerate(sources, start=1):
         ingest_progress.update(idx, n_sources, "01 · Ingesta CTD")
         source_key = source_labels[src]
-        out_parquet = run_paths.data_dir / f"{src.stem}.ctd_canonical.parquet"
-        entry = (manifest.get("entries") or {}).get(source_key)
         try:
-            reused = False
-            if incremental and entry and entry_matches_file(src, entry):
-                sha = resolve_file_sha256(src, entry)
-                if try_copy_cached_canonical(
-                    project_root=project_root,
-                    source_key=source_key,
-                    stem=src.stem,
-                    entry={**entry, "sha256": sha},
-                    run_canonical=out_parquet,
-                ):
-                    import polars as pl
-
-                    df_cached = pl.read_parquet(out_parquet)
-                    if QF_CONTRACT_COL not in df_cached.columns:
-                        df_cached, _ = apply_radial_contract_polars(df_cached)
-                        df_cached.write_parquet(out_parquet)
-                    reused = True
-                    ingest_stats["n_canonical_reutilizados"] += 1
-                    canonical_paths.append(out_parquet)
-                    ingest_stats["n_parquet_canonicos"] = len(canonical_paths)
-                    entry = (manifest.get("entries") or {}).get(source_key) or entry
-                    entry["sha256"] = sha
-                    manifest.setdefault("entries", {})[source_key] = entry
-
-            if not reused:
-                lf, _notes = build_canonical_lazyframe(
-                    source=src,
-                    run_paths=run_paths,
-                    factory=factory,
-                    config=config,
-                    run_id=run_id.value,
-                )
-                lf, _radial_filter_lines = _apply_source_radial_row_filter(
-                    lf,
-                    src,
-                    filtro_radial=str(ingest_stats.get("filtro_radial", "todas")),
-                )
-                df_canon, _ = apply_radial_contract_polars(lf.collect())
-                out_parquet.parent.mkdir(parents=True, exist_ok=True)
-                df_canon.write_parquet(out_parquet)
-                sha = resolve_file_sha256(src, None)
-                publish_canonical_to_cache(
-                    project_root=project_root,
-                    source_key=source_key,
-                    stem=src.stem,
-                    sha256=sha,
-                    run_canonical=out_parquet,
-                    manifest=manifest,
-                )
-                ingest_stats["n_canonical_nuevos"] += 1
-                canonical_paths.append(out_parquet)
-                ingest_stats["n_parquet_canonicos"] = len(canonical_paths)
-
+            lf, _notes = build_canonical_lazyframe(
+                source=src,
+                run_paths=run_paths,
+                factory=factory,
+                config=config,
+                run_id=run_id.value,
+            )
+            lf, _radial_filter_lines = _apply_source_radial_row_filter(
+                lf,
+                src,
+                filtro_radial=str(ingest_stats.get("filtro_radial", "todas")),
+            )
+            df_norm = lf.collect().with_columns(
+                pl.lit(source_key, dtype=pl.Utf8).alias("source_file")
+            )
+            norm_frames.append(df_norm)
         except Exception as exc:
             msg = f"{src.name}: {type(exc).__name__}: {exc}"
             ingestion_errors.append(msg)
@@ -769,6 +862,107 @@ def _run_pipeline_impl(
                     "reason": str(exc),
                     "reason_short": label,
                 }
+            )
+
+    # 2) cast_id canónico + deduplicación + ingest_manifest.csv
+    # 3) apply_radial_contract_polars() en resolución nativa (1 dbar / 2 dbar) -> Parquet auditado con 6 flags QARTOD
+    # 4) regrid_to_2dbar() aguas abajo -> tabla armonizada a 2 dbar para Isolation Forest y Streamlit
+    canonical_paths: list[Path] = []
+    native_contract_paths: list[Path] = []
+    native_flag4_by_stem: dict[str, pl.DataFrame] = {}
+    native_contract_errors_total = 0
+    native_files_with_contract_err = 0
+    manifest_csv_path = run_paths.run_root / "ingest_manifest.csv"
+
+    if norm_frames:
+        combined_norm = pl.concat(norm_frames, how="diagonal_relaxed")
+        dedup_df, ingest_manifest_df = assign_canonical_cast_ids_and_deduplicate(
+            combined_norm,
+            manifest_csv_path=manifest_csv_path,
+        )
+        kept_rows = ingest_manifest_df.filter(pl.col("kept_after_dedup")).to_dicts()
+        ingest_stats["n_lances_pre_dedup"] = int(ingest_manifest_df.height)
+        ingest_stats["n_lances_tras_dedup"] = len(kept_rows)
+        ingest_stats["n_duplicados_descartados"] = int(ingest_manifest_df.height) - len(kept_rows)
+        ingest_stats["ingest_manifest_csv"] = str(manifest_csv_path)
+
+        kept_stem_counts = Counter(
+            key_to_source[r["raw_path"]].stem for r in kept_rows if r["raw_path"] in key_to_source
+        )
+        stem_to_key = {}
+        run_paths.data_dir.mkdir(parents=True, exist_ok=True)
+        regrid_staging_dir = run_paths.staging_dir / "regrid_2dbar"
+        regrid_staging_dir.mkdir(parents=True, exist_ok=True)
+        harmonized_frames: list[pl.DataFrame] = []
+
+        for row_meta in kept_rows:
+            source_key = str(row_meta["raw_path"])
+            cast_id_val = str(row_meta["canonical_cast_id"])
+            src_opt = key_to_source.get(source_key)
+            if src_opt is None:
+                continue
+            artifact_stem = (
+                src_opt.stem
+                if kept_stem_counts[src_opt.stem] == 1
+                else f"{src_opt.stem}_{cast_id_val}"
+            )
+            stem_to_key[artifact_stem] = source_key
+
+            df_cast_norm = (
+                dedup_df.filter(pl.col("source_file") == source_key)
+                .drop("row_id", strict=False)
+                .with_row_index(name="row_id", offset=0)
+            )
+
+            # Contrato Nivel 1 sobre resolución nativa (1 dbar en 2018+, 2 dbar en 2004–2017)
+            df_native_audited, _lvl1_res = apply_radial_contract_polars(df_cast_norm)
+            native_violations = validate_canonical_ctd_polars(df_native_audited)
+            n_err_cast = sum(
+                1 for v in native_violations if v.severity == ViolationSeverity.ERROR
+            )
+            native_contract_errors_total += n_err_cast
+            if n_err_cast > 0:
+                native_files_with_contract_err += 1
+
+            # Guarda el Parquet auditado en resolución nativa con las 6 banderas QARTOD intactas
+            native_canonical_parquet = run_paths.data_dir / f"{artifact_stem}.ctd_canonical.parquet"
+            df_native_audited.write_parquet(native_canonical_parquet)
+            native_contract_paths.append(native_canonical_parquet)
+            native_flag4_by_stem[artifact_stem] = df_native_audited.filter(
+                pl.col(QF_CONTRACT_COL) == 4
+            )
+
+            # Armonización post-contrato a 2 dbar (alimenta Isolation Forest y visor Streamlit)
+            df_2dbar = _harmonize_post_contract_to_2dbar(
+                df_native_audited,
+                run_id=run_id.value,
+            )
+            df_2dbar.write_parquet(run_paths.data_dir / f"{artifact_stem}.ctd_2dbar.parquet")
+            out_2dbar_stage = regrid_staging_dir / f"{artifact_stem}.ctd_canonical.parquet"
+            df_2dbar.write_parquet(out_2dbar_stage)
+            harmonized_frames.append(df_2dbar)
+
+            sha = resolve_file_sha256(src_opt, None)
+            publish_canonical_to_cache(
+                project_root=project_root,
+                source_key=source_key,
+                stem=artifact_stem,
+                sha256=sha,
+                run_canonical=native_canonical_parquet,
+                manifest=manifest,
+            )
+            ingest_stats["n_canonical_nuevos"] += 1
+            canonical_paths.append(out_2dbar_stage)
+            ingest_stats["n_parquet_canonicos"] = len(canonical_paths)
+
+        if native_contract_paths:
+            _lazy_concat_parquets(
+                native_contract_paths,
+                run_paths.data_dir / "perfiles_all.ctd_contract_native.parquet",
+            )
+        if harmonized_frames:
+            pl.concat(harmonized_frames, how="diagonal_relaxed").write_parquet(
+                run_paths.data_dir / "perfiles_all.ctd_2dbar.parquet"
             )
 
     if ingest_failures:
@@ -878,12 +1072,24 @@ def _run_pipeline_impl(
     warnings.filterwarnings("ignore", category=UserWarning, module=r"sklearn\.utils\.parallel")
 
     _summary_artifacts: dict[str, str] = {}
+    if manifest_csv_path.is_file():
+        _summary_artifacts["ingest_manifest"] = str(manifest_csv_path)
+    native_all_p = run_paths.data_dir / "perfiles_all.ctd_contract_native.parquet"
+    if native_all_p.is_file():
+        _summary_artifacts["contract_native_all"] = str(native_all_p)
+    harmonized_all_p = run_paths.data_dir / "perfiles_all.ctd_2dbar.parquet"
+    if harmonized_all_p.is_file():
+        _summary_artifacts["harmonized_2dbar_all"] = str(harmonized_all_p)
+
     qc_progress = ProgressBar()
     n_canonical = len(canonical_paths)
 
     # Nivel 2 del Contrato (coherencia temporal desacoplada): exporta `temporal_audit.json`
-    # sin modificar `qf_contract` ni filtrar filas antes del split 80/20.
-    temporal_audit = evaluate_temporal_audit(canonical_paths, run_id=run_id.value)
+    # sobre los perfiles auditados en resolución nativa, sin tocar `qf_contract` ni filtrar antes del split 80/20.
+    temporal_audit = evaluate_temporal_audit(
+        native_contract_paths or canonical_paths,
+        run_id=run_id.value,
+    )
     temporal_audit_path = run_paths.run_root / "temporal_audit.json"
     temporal_audit_path.write_text(
         json.dumps(temporal_audit, ensure_ascii=False, indent=2),
@@ -959,6 +1165,25 @@ def _run_pipeline_impl(
     )
 
     if clean_paths:
+        total_merged_anom = 0
+        total_native_flag4 = 0
+        for cp in clean_paths:
+            a_stem = cp.name.replace(".ctd_clean.parquet", "")
+            ap = run_paths.data_dir / f"{a_stem}.ctd_anomalies.parquet"
+            df_nat_f4 = native_flag4_by_stem.get(a_stem)
+            if df_nat_f4 is not None:
+                total_native_flag4 += int(df_nat_f4.height)
+                total_merged_anom += _merge_native_flag4_into_anomalies(
+                    anom_parquet=ap,
+                    df_native_flag4=df_nat_f4,
+                )
+            elif ap.is_file():
+                total_merged_anom += int(pl.read_parquet(ap).height)
+        _summary_contract_errors = max(_summary_contract_errors, native_contract_errors_total)
+        _n_files_contract_err = max(_n_files_contract_err, native_files_with_contract_err)
+        _summary_n_bad_physical = max(_summary_n_bad_physical, total_native_flag4)
+        _summary_n_anomalies = max(_summary_n_anomalies, total_merged_anom)
+
         last = clean_paths[-1]
         can_last = run_paths.data_dir / last.name.replace("ctd_clean", "ctd_canonical")
         _summary_artifacts.update({
@@ -1128,6 +1353,7 @@ def _run_pipeline_impl(
     logbook_path = write_logbook(run_root=run_paths.run_root, run_id=run_id.value)
     steps_ok = ["01_ingestion", "01b_radial_contract", "02_anomalies"]
     steps_failed: list[str] = ["02_anomalies_partial"] if step_errors else []
+    _run_iforest_v2_step(run_paths.run_root, console=console, artifacts=_summary_artifacts, steps_ok=steps_ok, steps_failed=steps_failed)
     final_exit = 0
 
     _write_run_summary(

@@ -58,6 +58,8 @@ from pipeline_runs import (
     PipelineViewerLoadResult,
     clean_parquet_cache_token,
     load_pipeline_viewer_data,
+    read_iforest_v2_summary,
+    read_iforest_v2_top_casts,
     read_temporal_audit_dict,
     resolve_run_root_for_ui,
 )
@@ -475,8 +477,23 @@ def _cached_radial_geo_index(project_root_str: str, cache_token: str) -> dict:
     return payload
 
 
+def _resolve_viewer_cnv_dir(project_root: Path) -> Path:
+    """Resuelve el directorio de `.cnv` para el visor: `IEO_CNV_DIR`, `data/raw/` o `data/cnv/`."""
+    import os
+
+    if os.environ.get("IEO_CNV_DIR", "").strip():
+        return cnv_dir(project_root)
+    raw = project_root / "data" / "raw"
+    legacy = project_root / "data" / "cnv"
+    if raw.is_dir() and any(raw.rglob("*.cnv")):
+        return raw.resolve()
+    if legacy.is_dir() and any(legacy.rglob("*.cnv")):
+        return legacy.resolve()
+    return cnv_dir(project_root)
+
+
 def _cnv_index_cache_token(project_root: Path) -> str:
-    return cnv_data_tree_fingerprint(cnv_dir(project_root))
+    return cnv_data_tree_fingerprint(_resolve_viewer_cnv_dir(project_root))
 
 
 @st.cache_data(show_spinner="Cargando perfiles .cnv de la radial…", ttl=3600)
@@ -950,7 +967,19 @@ def render_radiales_explorer() -> None:
 
     render_ews_hero()
     if not cities:
-        st.warning("No hay radiales con coordenadas en `data/cnv/`. Coloca ficheros `.cnv` y recarga.")
+        has_runs = (
+            resolve_run_root_for_ui(
+                PROJECT_ROOT, st.session_state.get("pipeline_run_select", LATEST_SENTINEL)
+            )
+            is not None
+        )
+        if has_runs:
+            st.info(
+                "No hay perfiles `.cnv` en `data/raw/` ni en `data/cnv/`; "
+                "se muestran los resultados del último run en `outputs/runs/`."
+            )
+            return
+        st.warning("No hay radiales con coordenadas en `data/raw/` ni `data/cnv/`. Coloca ficheros `.cnv` y recarga.")
         st.stop()
 
     st.session_state["radial_id"] = RADIAL_ID_GIJON
@@ -962,9 +991,7 @@ def render_radiales_explorer() -> None:
         st.stop()
 
     radial_label = city_labels[radial_id]
-    from ieo.execution.data_paths import cnv_dir
-
-    _cnv_root = cnv_dir(PROJECT_ROOT)
+    _cnv_root = _resolve_viewer_cnv_dir(PROJECT_ROOT)
 
     # Carga de datos antes de mapas Plotly: evita esperar tras un clic en círculos del mapa.
     (
@@ -1520,6 +1547,32 @@ font-family:'JetBrains Mono',monospace;">Fuente <strong style="color:#E2EAF4;">{
         )
 
 
+def _render_iforest_v2_panel(run_root: Path | None) -> None:
+    """Panel de solo lectura con las salidas de ``iforest_v2`` (si el run las tiene)."""
+    if run_root is None:
+        return
+    summary = read_iforest_v2_summary(run_root)
+    if not summary:
+        return
+    with st.expander("Isolation Forest v2 · Cudillero E2 (puntuación por lance)", expanded=False):
+        st.caption(summary.get("escala_puntuacion", ""))
+        part = summary.get("particion", {})
+        st.write(
+            f"Train: {part.get('campañas_train', '?')} campañas (hasta {str(part.get('train_hasta', '?'))[:10]}) · "
+            f"Test: {part.get('campañas_test', '?')} campañas (desde {str(part.get('test_desde', '?'))[:10]})"
+        )
+        for variant in summary.get("variantes", ["4d"]):
+            block = summary.get(variant, {})
+            cortes = block.get("sensibilidad", {}).get("cortes", [])
+            st.markdown(f"**Variante {variant.upper()}** · filas de test marcadas por corte")
+            if cortes:
+                st.dataframe(pd.DataFrame(cortes), hide_index=True, use_container_width=True)
+            top = read_iforest_v2_top_casts(run_root, variant)
+            if top is not None and not top.empty:
+                st.markdown("Lances de test con peor puntuación (revisión experta)")
+                st.dataframe(top, hide_index=True, use_container_width=True)
+
+
 def main() -> None:
     # Una vez por sesión de navegador: diario legible de arranque (no en cada interacción).
     if "_public_run_journal_written" not in st.session_state:
@@ -1537,6 +1590,9 @@ def main() -> None:
     st.session_state.setdefault("pipeline_run_select", LATEST_SENTINEL)
     inject_presentation_css()
     render_radiales_explorer()
+    _render_iforest_v2_panel(
+        resolve_run_root_for_ui(PROJECT_ROOT, st.session_state.get("pipeline_run_select", LATEST_SENTINEL))
+    )
 
 
 if __name__ == "__main__":

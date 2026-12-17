@@ -18,5 +18,5 @@ Puntos de entrada de ejecución del pipeline CTD y del visor interactivo Streaml
 |---|---|
 | `0` | Ejecución completada con al menos un perfil limpio consolidado. |
 | `1` | Fallo crítico en ingesta, alcance inválido en `IEO_PIPELINE_RADIAL` o cero perfiles limpios tras QC. |
-| `2` | No se encontraron ficheros `.cnv` en `data/cnv/`. |
+| `2` | No se encontraron ficheros `.cnv` en `data/raw/` (ni en `data/cnv/` o `IEO_CNV_DIR`). |
 | `3` | Todos los ficheros evaluados fueron rechazados por `ingest_gate.py` (enviados a `data/quarantine/`). |

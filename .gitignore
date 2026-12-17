@@ -85,3 +85,5 @@ htmlcov/
 # Cursor IDE (local, no compartir)
 # ─────────────────────────────────────────────
 .cursor/
+data/raw/
+outputs/

@@ -14,15 +14,36 @@ Carpeta de salida interna
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
 _YEAR_DIR = re.compile(r"^\d{4}$")
 
 
+def raw_dir(project_root: Path) -> Path:
+    """Carpeta inmutable de ficheros `.cnv` originales (``data/raw/``)."""
+    return (project_root / "data" / "raw").resolve()
+
+
 def cnv_dir(project_root: Path) -> Path:
-    """Carpeta donde el técnico deposita los ficheros .cnv (todas las radiales en disco)."""
-    return (project_root / "data" / "cnv").resolve()
+    """
+    Carpeta de entrada de ficheros ``.cnv``.
+
+    Prioridad:
+    1. Variable de entorno ``IEO_CNV_DIR`` (absoluta o relativa a ``project_root``).
+    2. ``data/raw/`` si existe y ``data/cnv/`` no existe.
+    3. ``data/cnv/`` (compatibilidad histórica).
+    """
+    override = os.environ.get("IEO_CNV_DIR", "").strip()
+    if override:
+        p = Path(override)
+        return (p if p.is_absolute() else project_root / p).resolve()
+    raw = project_root / "data" / "raw"
+    legacy = project_root / "data" / "cnv"
+    if raw.is_dir() and not legacy.is_dir():
+        return raw.resolve()
+    return legacy.resolve()
 
 
 def cnv_file_label_under_root(cnv_root: Path, path: Path) -> str:

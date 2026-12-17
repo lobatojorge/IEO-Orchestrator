@@ -12,6 +12,12 @@ from ieo.catalog.radials import DEFAULT_REFERENCE_COORDS, RADIAL_REFERENCE_COORD
 # Factor exacto NIST: 1 psi = 6894.757293168361 Pa = 0.6894757293168361 dbar.
 PSI_TO_DBAR: float = 0.6894757293168361
 
+# Conversión estándar ITS-68 → ITS-90: T_90 = T_68 / 1.00024.
+ITS68_TO_ITS90_DIVISOR: float = 1.00024
+_ITS68_TEMP_COLUMNS: frozenset[str] = frozenset(
+    {"t068", "t068c", "ts068", "potemp068", "potemp068c"}
+)
+
 # Columnas verdaderas de profundidad en metros.
 _DEPTH_METERS_CANDIDATES: tuple[str, ...] = (
     "profundidad_m",
@@ -35,6 +41,7 @@ _PRESSURE_DBAR_CANDIDATES: tuple[str, ...] = (
     "prdm [m]",
     "prsm",
     "prsm [db]",
+    "prm",
     "press",
     "pr",
 )
@@ -224,6 +231,7 @@ def normalize_ctd_columns(lf: pl.LazyFrame, *, schema: CTDCanonicalSchema) -> pl
             "temp",
             "temperature",
             "t090c",
+            "t190c",
             "t068",
             "t068c",
             "tv290c",
@@ -234,7 +242,7 @@ def normalize_ctd_columns(lf: pl.LazyFrame, *, schema: CTDCanonicalSchema) -> pl
         cols,
     )
     col_s = _first_present(
-        ["salinidad_psu", "salinidad", "salinity", "sal", "sal00"],
+        ["salinidad_psu", "salinidad", "salinity", "sal", "sal00", "sal11"],
         cols,
     )
     col_fecha = _first_present(
@@ -297,7 +305,10 @@ def normalize_ctd_columns(lf: pl.LazyFrame, *, schema: CTDCanonicalSchema) -> pl
         exprs.append(pl.lit(None, dtype=pl.Float64).alias(schema.pressure_dbar))
 
     if col_t is not None:
-        exprs.append(pl.col(col_t).cast(pl.Float64, strict=False).alias(schema.temperatura_c))
+        t_expr = pl.col(col_t).cast(pl.Float64, strict=False)
+        if col_t.lower() in _ITS68_TEMP_COLUMNS:
+            t_expr = t_expr / ITS68_TO_ITS90_DIVISOR
+        exprs.append(t_expr.alias(schema.temperatura_c))
     else:
         exprs.append(pl.lit(None, dtype=pl.Float64).alias(schema.temperatura_c))
     if col_s is not None:
